@@ -8,6 +8,8 @@ PiliPlus/
 .gradle/
 .kotlin/
 local.properties
+# 二改新增：本机 fork 签名配置（含密码），不进仓库
+gradle-local.properties
 .idea/
 .DS_Store
 build/

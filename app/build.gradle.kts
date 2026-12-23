@@ -6,6 +6,20 @@ val localProperties = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
+// 二改新增：fork 发布签名的本机配置，放 gradle-local.properties（不进 git）。
+val localSigningProperties = Properties().apply {
+    rootProject.file("gradle-local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val localSigningStoreFile: String? = localSigningProperties.getProperty("SIGNING_STORE_FILE")
+val localSigningStorePassword: String? = localSigningProperties.getProperty("SIGNING_STORE_PASSWORD")
+val localSigningKeyAlias: String? = localSigningProperties.getProperty("SIGNING_KEY_ALIAS")
+val localSigningKeyPassword: String? = localSigningProperties.getProperty("SIGNING_KEY_PASSWORD")
+val hasLocalSigning: Boolean =
+    !localSigningStoreFile.isNullOrBlank() &&
+        !localSigningStorePassword.isNullOrBlank() &&
+        !localSigningKeyAlias.isNullOrBlank() &&
+        !localSigningKeyPassword.isNullOrBlank()
+
 /**
  * 版本号由 tag 决定,不写在源码里 —— 写在源码里就必然会出现"tag 是 v0.2.0、包里是 0.1.0"
  * 这种对不上的发布。CI 传 `-PbilbyVersion=0.2.0`(取自 `v0.2.0` 这个 tag),本机不传时
@@ -86,6 +100,15 @@ android {
             keyAlias = ciKeyAlias.orNull
             keyPassword = ciKeyPassword.orNull
         }
+        // 二改新增：本机 fork 发布签名；无 gradle-local.properties 时不创建，继续走下面的回落。
+        if (hasLocalSigning) {
+            create("fork") {
+                storeFile = file(localSigningStoreFile!!)
+                storePassword = localSigningStorePassword
+                keyAlias = localSigningKeyAlias
+                keyPassword = localSigningKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -99,11 +122,18 @@ android {
             buildConfigField("String", "LLM_MODEL", "\"${localProperties.getProperty("LLM_MODEL", "")}\"")
         }
         release {
+            // 二改新增：正式包名后缀 .fork（dev.bilby.fork），与官方包 dev.bilby 并存。
+            applicationIdSuffix = ".fork"
             buildConfigField("String", "LLM_BASE_URL", "\"\"")
             buildConfigField("String", "LLM_API_KEY", "\"\"")
             buildConfigField("String", "LLM_MODEL", "\"\"")
+            // 二改新增：本机签名优先（fork），其次 CI 环境变量，都没有时回落 debug 密钥。
             signingConfig = signingConfigs.getByName(
-                if (ciKeystorePath.isPresent) "ci" else "debug",
+                when {
+                    hasLocalSigning -> "fork"
+                    ciKeystorePath.isPresent -> "ci"
+                    else -> "debug"
+                },
             )
             isMinifyEnabled = true
             isShrinkResources = true
