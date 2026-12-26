@@ -68,7 +68,7 @@
   - 增强会话的 `pointerInput` 以精准/磁吸/摆锤开关为 key，拖动途中去设置里关掉开关会取消当前手势并按取消跳转处理（恢复原播放态）。
 
 ## 热搜榜单（参考 BiliPai，Android 专属，2026-12-26）
-- 分支：`feat/search-hot-search`（从 `app` 切出）。默认关闭，DataStore 键 `search_hot_enabled`（存于 `AppearancePrefs.searchHotEnabled`）。
+- 分支：`feat/search-hot-search`（从 `app` 切出），真机确认后已快进合入 `app`（`d54c206`），随 **0.0.6** 正式包发布并推送 `origin/app`。默认关闭，DataStore 键 `search_hot_enabled`（存于 `AppearancePrefs.searchHotEnabled`）。
 - 入口与开关：设置 → 外观 →「搜索着陆页」正下方「热搜榜单」（仅 `isAndroidUi` 显示）。总开关关闭时热搜区完全消失、零热搜请求；开启后标题栏有「完整榜单 ›」、刷新、眼睛，眼睛只做会话内临时折叠（显示「已隐藏热搜」，不改持久开关）。
 - 着陆页适配（仅 Android 生效；桌面端搜索框与着陆页保持上游原样）：
   - 着陆页搜索框 56dp、放大镜 24dp（`SearchField` 新增可选 `minHeight` / `iconSize` 默认原值；结果页顶栏与其他页面仍 48dp / 20dp）。框尺寸不随热搜开关变化。
@@ -87,5 +87,6 @@
   - 小改 `api/BiliClient.kt`（`getRootJson`）、`api/dto/SearchDto.kt`（热搜 DTO）、`data/SearchRepository.kt`（`hotSearch`、5 分钟缓存与纯清洗）、`data/SettingsStore.kt`（偏好）、`ui/components/SearchField.kt`（可选尺寸参数）、`ui/search/SearchChatViewModel.kt`、`SearchChatScreen.kt`、`ui/settings/SettingsViewModel.kt`、`SettingsPages.kt`、`ui/BilbyApp.kt`、中英 `strings.xml`（各新增 12 个 key）；本地 `notes/search-hot.md`（gitignored）记录接口实测。
 - 验证（2026-12-26）：
   - `./gradlew :shared:testAndroidHostTest --tests "dev.bilby.data.SearchHotRepositoryTest" :shared:compileKotlinDesktop :app:assembleDebug -Pbilby.abis=arm64-v8a` → **BUILD SUCCESSFUL**；新增单测 **6/6 通过**（0 failures / 0 errors），桌面端 `compileKotlinDesktop` 通过，新增代码无编译警告，未引入 Kover/Detekt 等工具。
-  - 真机验证留给克喵（需手动到 设置 → 外观 → 热搜榜单 开启）。
+  - 真机验证已由克喵确认通过，合回 `app` 并推送。
   - debug 产物：`app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`（包名 `dev.bilby.debug`，仅 `arm64-v8a`，未压缩 dex 故体积约 108 MiB，SHA256 `da7d94283205b62a5a7f96b35651b07d890c9c4e92d8fbb80949f89a22ba5fba`）。
+  - 0.0.6 正式产物（2026-12-26）：`./gradlew :app:assembleRelease -PbilbyVersion=0.0.6 -Pbilby.abis=arm64-v8a` BUILD SUCCESSFUL；`app/build/outputs/apk/release/app-arm64-v8a-release.apk`（11.3 MB，`dev.bilby.fork`，versionCode 6 / versionName 0.0.6，`arm64-v8a`，正式签名 `CN=BBSpace Fork`，SHA256 `09c85219128fefe47ac637eeefaeb8afb355d91715940ba7b2349464c2a347a7`）。
