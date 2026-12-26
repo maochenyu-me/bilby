@@ -100,7 +100,7 @@ fun rememberSeekBarEnhancements(
         prefs.seekPreviewPendulum,
         source,
     ) {
-        if (!active || source == null) return@LaunchedEffect
+        if (!active) return@LaunchedEffect
         if ((prefs.fineScrubbing || prefs.seekPreviewPendulum) && bvid.isNotBlank() && cid > 0L && videoshot == null) {
             launch {
                 val data = try {

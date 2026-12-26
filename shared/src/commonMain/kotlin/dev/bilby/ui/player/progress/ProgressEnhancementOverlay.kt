@@ -92,7 +92,7 @@ fun rememberVideoshotBitmaps(
                         .crossfade(false)
                         .forSoftwareCanvas()
                         .build(),
-                ).image
+                ).image ?: continue
                 if (cache.size >= MAX_CACHED_FILMSTRIP_SHEETS) {
                     val allowed = currentUrls.map { it.toHttpsUrl() }.toSet()
                     val evictKey = cache.keys.firstOrNull { it !in allowed } ?: cache.keys.firstOrNull()
@@ -262,7 +262,7 @@ fun SeekProgressFilmstripOverlay(
                     tiles.forEach { tile ->
                         val info = previewByTile[tile.tileIndex]
                         val bitmap = info?.let { bitmaps[it.first.toHttpsUrl()] }
-                        if (bitmap != null && info != null && enhancements.videoshot != null) {
+                        if (bitmap != null) {
                             drawVideoshotFrame(
                                 bitmap = bitmap,
                                 videoshot = enhancements.videoshot,
@@ -544,7 +544,7 @@ fun SeekEnhancedBubble(
         ),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (hasImage && previewInfo != null && enhancements.videoshot != null) {
+            if (hasImage && previewInfo != null) {
                 val bitmap = bitmaps[previewInfo.first.toHttpsUrl()]!!
                 val aspect = enhancements.videoAspectRatio?.takeIf { it.isFinite() && it > 0.1f } ?: 16f / 9f
                 val previewWidth = 128.dp
