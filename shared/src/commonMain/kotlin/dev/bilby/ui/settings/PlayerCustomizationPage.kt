@@ -147,6 +147,7 @@ import dev.bilby.data.PlayerControlId
 import dev.bilby.data.PlayerFormFactorLayout
 import dev.bilby.data.PlayerLayoutMode
 import dev.bilby.data.PlayerLayoutPrefs
+import dev.bilby.data.ProgressBarPrefs
 import dev.bilby.data.PlayerLayoutPreset
 import dev.bilby.data.PlayerPanelItem
 import dev.bilby.data.SEEK_SECONDS_PRESETS
@@ -165,6 +166,7 @@ import dev.bilby.ui.components.LocalPointerSource
 import dev.bilby.ui.components.menuItemShape
 import dev.bilby.ui.components.menuSelectedMark
 import dev.bilby.ui.components.selectedSemantics
+import dev.bilby.ui.isAndroidUi
 import dev.bilby.ui.components.trackEditableFocus
 import dev.bilby.ui.navigationBarsBottom
 import dev.bilby.ui.padScaffoldExceptBottom
@@ -391,6 +393,8 @@ fun PlayerCustomizationPage(
     onSwipeSeekChange: (Boolean) -> Unit,
     onSwipeBrightnessVolumeChange: (Boolean) -> Unit,
     onBack: (() -> Unit)?,
+    // 二改新增：进度条增强开关更新回调（默认空实现，避免桌面端包装页改动）
+    onUpdateProgressBar: (ProgressBarPrefs) -> Unit = {},
 ) {
     var surfaceMode by rememberSaveable { mutableStateOf(EditorSurfaceMode.Embedded) }
     val isListenMode = surfaceMode == EditorSurfaceMode.Listen
@@ -789,6 +793,7 @@ fun PlayerCustomizationPage(
                                         onDefaultHoldSpeedChange = onDefaultHoldSpeedChange,
                                         onSwipeSeekChange = onSwipeSeekChange,
                                         onSwipeBrightnessVolumeChange = onSwipeBrightnessVolumeChange,
+                                        onUpdateProgressBar = onUpdateProgressBar, // 二改新增
                                     )
                                 }
                             }
@@ -981,6 +986,7 @@ fun PlayerCustomizationPage(
                                             onDefaultHoldSpeedChange = onDefaultHoldSpeedChange,
                                             onSwipeSeekChange = onSwipeSeekChange,
                                             onSwipeBrightnessVolumeChange = onSwipeBrightnessVolumeChange,
+                                            onUpdateProgressBar = onUpdateProgressBar, // 二改新增
                                         )
                                     }
                                 }
@@ -4129,6 +4135,7 @@ private fun GestureCustomizationCards(
     onDefaultHoldSpeedChange: (Float) -> Unit,
     onSwipeSeekChange: (Boolean) -> Unit,
     onSwipeBrightnessVolumeChange: (Boolean) -> Unit,
+    onUpdateProgressBar: (ProgressBarPrefs) -> Unit = {}, // 二改新增
 ) {
     val gestures = layoutPrefs.gestures
 
@@ -4272,6 +4279,40 @@ private fun GestureCustomizationCards(
                     isSelected = { it == state.defaultHoldSpeed },
                     onSelect = onDefaultHoldSpeedChange,
                     valueTabular = true,
+                )
+            }
+        }
+
+        // 二改新增：进度条增强开关组，默认全关；仅 Android 端展示（桌面端不显示也不读取生效）。
+        if (isAndroidUi) {
+            GestureSectionCard(title = stringResource(Res.string.settings_progress_bar_group)) {
+                PlainToggleRow(
+                    icon = Icons.Outlined.Tune,
+                    title = stringResource(Res.string.settings_progress_fine_scrubbing),
+                    subtitle = stringResource(Res.string.settings_progress_fine_scrubbing_subtitle),
+                    checked = state.progressBar.fineScrubbing,
+                    onCheckedChange = { onUpdateProgressBar(state.progressBar.copy(fineScrubbing = it)) },
+                )
+                PlainToggleRow(
+                    icon = Icons.Filled.GraphicEq,
+                    title = stringResource(Res.string.settings_progress_danmaku_heat),
+                    subtitle = stringResource(Res.string.settings_progress_danmaku_heat_subtitle),
+                    checked = state.progressBar.danmakuHeat,
+                    onCheckedChange = { onUpdateProgressBar(state.progressBar.copy(danmakuHeat = it)) },
+                )
+                PlainToggleRow(
+                    icon = Icons.Outlined.SwapHoriz,
+                    title = stringResource(Res.string.settings_progress_snap_origin_cancel),
+                    subtitle = stringResource(Res.string.settings_progress_snap_origin_cancel_subtitle),
+                    checked = state.progressBar.snapAndOriginCancel,
+                    onCheckedChange = { onUpdateProgressBar(state.progressBar.copy(snapAndOriginCancel = it)) },
+                )
+                PlainToggleRow(
+                    icon = Icons.Outlined.Speed,
+                    title = stringResource(Res.string.settings_progress_pendulum),
+                    subtitle = stringResource(Res.string.settings_progress_pendulum_subtitle),
+                    checked = state.progressBar.seekPreviewPendulum,
+                    onCheckedChange = { onUpdateProgressBar(state.progressBar.copy(seekPreviewPendulum = it)) },
                 )
             }
         }

@@ -8,6 +8,7 @@ import dev.bilby.api.BiliResult
 import dev.bilby.api.dto.PlayerV2Dto
 import dev.bilby.api.dto.SubtitleBodyDto
 import dev.bilby.api.dto.SubtitleTrackDto
+import dev.bilby.api.dto.ViewPointDto
 import dev.bilby.api.getData
 import dev.bilby.api.pathOnly
 import dev.bilby.api.toHttpsUrl
@@ -125,6 +126,22 @@ class SubtitleRepository(
      * 问不到就照页面给的那一 P 播,续播接不上只是回到第一 P,不该让起播失败。
      */
     suspend fun lastPlayedCid(bvid: String, cid: Long): Long = lastPlayed(bvid, cid)?.cid ?: 0L
+
+    /** 二改新增：读取章节看点（复用 player/wbi/v2 的短时缓存与并发归并，失败返回空列表）。 */
+    suspend fun viewPoints(bvid: String, cid: Long): List<ViewPointDto> {
+        if (bvid.isBlank() || cid <= 0L) return emptyList()
+        return when (val result = fetchPlayerV2(bvid, cid)) {
+            is BiliResult.Ok -> result.value.viewPoints
+            is BiliResult.ApiError -> {
+                BiliLog.w("读取章节看点失败 code=${result.code} message=${result.message} bvid=$bvid cid=$cid")
+                emptyList()
+            }
+            is BiliResult.Failure -> {
+                BiliLog.w("读取章节看点异常 bvid=$bvid cid=$cid", result.cause)
+                emptyList()
+            }
+        }
+    }
 
     private suspend fun fetchPlayerV2(bvid: String, cid: Long): BiliResult<PlayerV2Dto> {
         val key = bvid to cid

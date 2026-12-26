@@ -206,6 +206,13 @@ import dev.bilby.ui.comment.CommentUiState
 import dev.bilby.ui.comment.CommentViewModel
 import dev.bilby.data.FavFolderDetail
 import dev.bilby.data.LocalEmoteRepository
+// 二改新增
+import dev.bilby.data.DanmakuHeatRepository
+import dev.bilby.data.ProgressBarPrefs
+import dev.bilby.data.SeekPreviewRepository
+import dev.bilby.ui.player.progress.LocalProgressBarPrefs
+import dev.bilby.ui.player.progress.LocalProgressEnhancementSource
+import dev.bilby.ui.player.progress.createProgressEnhancementSource
 import dev.bilby.data.NightWindowStatus
 import dev.bilby.data.PlayerPrefs
 import dev.bilby.data.evaluateNightMode
@@ -367,6 +374,20 @@ fun BilbyRoot(
         val pageRefreshRegistry = rememberPageRefreshRegistry()
         val pageSearchRegistry = remember { PageSearchRegistry() }
         val triggerBack = rememberBackTrigger()
+        // 二改新增：进度条增强开关与数据源经根 CompositionLocal 下发，桌面端不装配数据源
+        val progressBarPrefs by container.settings.progressBarPrefs
+            .collectAsStateWithLifecycle(initialValue = ProgressBarPrefs())
+        val progressEnhancementSource = remember(container) {
+            if (isAndroidUi) {
+                createProgressEnhancementSource(
+                    seekPreview = SeekPreviewRepository(container.biliClient),
+                    danmakuHeat = DanmakuHeatRepository(container.danmakuRepository),
+                    subtitles = container.subtitleRepository,
+                )
+            } else {
+                null
+            }
+        }
         // 分享在桌面上是复制链接,按下去界面上看不出变化;报一句,见 SystemActions.shareCopiesLink。
         val scope = rememberCoroutineScope()
         val copiedText = stringResource(Res.string.share_link_copied)
@@ -398,6 +419,9 @@ fun BilbyRoot(
                 LocalSystemActions provides systemActions,
                 LocalEmoteRepository provides container.emoteRepository,
                 LocalVideoGridColumns provides appearance.videoGridColumns,
+                // 二改新增
+                LocalProgressBarPrefs provides progressBarPrefs,
+                LocalProgressEnhancementSource provides progressEnhancementSource,
             ) {
                 BilbyApp(
                     container = container,
@@ -3402,6 +3426,7 @@ private fun SettingsPageRoute(
             onSwipeSeekChange = vm::setSwipeSeek,
             onSwipeBrightnessVolumeChange = vm::setSwipeBrightnessVolume,
             onBack = onBack,
+            onUpdateProgressBar = vm::setProgressBarPrefs, // 二改新增
         )
 
         SettingsSection.Navigation -> NavigationCustomizationPage(

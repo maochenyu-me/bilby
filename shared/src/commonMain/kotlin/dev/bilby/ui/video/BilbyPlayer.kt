@@ -103,6 +103,11 @@ import dev.bilby.ui.player.PlayerDanmakuLayer
 import dev.bilby.ui.player.PlayerProgressState
 import dev.bilby.ui.components.SeekBar
 import dev.bilby.ui.components.SeekBarSegment
+// 二改新增
+import dev.bilby.ui.isAndroidUi
+import dev.bilby.ui.player.progress.SeekBarEnhancements
+import dev.bilby.ui.player.progress.rememberSeekBarEnhancements
+import dev.bilby.ui.player.videoAspect
 import dev.bilby.ui.theme.Breakpoints
 import dev.bilby.ui.theme.FixedColors
 import dev.bilby.ui.theme.Spacing
@@ -226,6 +231,8 @@ fun BilbyPlayer(
     selfDanmaku: Flow<Danmaku> = emptyFlow(),
     /** 弹幕池所属的 cid,换一条(切分 P、队列走到下一条)要整池重编,不是接着追加。 */
     danmakuCid: Long = 0L,
+    // 二改新增：当前视频 bvid，用于按需拉取进度条雪碧图与章节看点；默认空串不影响其它调用方
+    bvid: String = "",
     /**
      * 播放器此刻装的是不是这一页的视频。**判据是 `AudioPlaybackService.state.current?.bvid`
      * 是否等于这一页的 bvid**,调用方(`VideoScreen`)算好再传进来。
@@ -519,6 +526,14 @@ fun BilbyPlayer(
             }
         },
         controlBar = {
+            // 二改新增：进度条增强仅 Android 非 PiP 非紧凑进度条生效，开关全关时返回 null 不拉数据
+            val seekBarEnhancements = rememberSeekBarEnhancements(
+                bvid = bvid,
+                cid = danmakuCid,
+                durationMs = progressState.durationMillis,
+                videoAspectRatio = player.videoAspect(),
+                enabled = isAndroidUi && !pip && gestures.seek,
+            )
             PlayerControlBar(
                 segments = seekBarSegments,
                 progress = progressState,
@@ -540,6 +555,8 @@ fun BilbyPlayer(
                 onSeekStart = { onSeekStart() },
                 onSeekTo = { onSeekTo(it) },
                 onSeekFinished = { onSeekFinished() },
+                onSeekCancel = { onSeekCancel() }, // 二改新增（PlayerShellScope）
+                seekEnhancements = seekBarEnhancements, // 二改新增
                 onOpenSettings = { section ->
                     settingsOnly = section
                     settingsOpen = true
@@ -733,6 +750,9 @@ private fun PlayerControlBar(
     onSeekStart: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSeekFinished: () -> Unit,
+    // 二改新增
+    onSeekCancel: () -> Unit = {},
+    seekEnhancements: SeekBarEnhancements? = null,
     /** 打开设置面板;带上一段就只开那一段,null 开整块。 */
     onOpenSettings: (PlayerSettingsSection?) -> Unit,
     onFullscreenToggle: () -> Unit,
@@ -776,6 +796,8 @@ private fun PlayerControlBar(
             onSeekStart = onSeekStart,
             onSeekTo = onSeekTo,
             onSeekFinished = onSeekFinished,
+            onSeekCancel = onSeekCancel, // 二改新增
+            enhancements = if (pip) null else seekEnhancements, // 二改新增
             segments = segments,
             compact = pip,
             modifier = modifier
@@ -1253,6 +1275,9 @@ private fun BoundSeekBar(
     segments: List<SeekBarSegment>,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
+    // 二改新增
+    enhancements: SeekBarEnhancements? = null,
+    onSeekCancel: () -> Unit = {},
 ) {
     SeekBar(
         position = progress.displayPositionMillis,
@@ -1264,6 +1289,8 @@ private fun BoundSeekBar(
         bufferedPosition = progress.bufferedPositionMillis,
         segments = segments,
         compact = compact,
+        enhancements = enhancements, // 二改新增
+        onSeekCancel = onSeekCancel, // 二改新增
     )
 }
 

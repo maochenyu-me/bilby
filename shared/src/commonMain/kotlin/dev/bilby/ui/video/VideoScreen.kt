@@ -1055,6 +1055,7 @@ fun VideoScreen(
                     },
                     selfDanmaku = selfDanmaku,
                     danmakuCid = currentCid,
+                    bvid = bvid, // 二改新增：进度条增强按需拉雪碧图与章节看点
                     matchesCurrentPage = matchesCurrentPage,
                     placeholderCoverUrl = state.detail?.coverUrl.orEmpty(),
                     // 全屏与双栏的控制条是宽排法,弹幕直接在那一行里写;这时标签行上不再有胶囊。

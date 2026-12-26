@@ -317,6 +317,9 @@ class PlayerShellScope internal constructor(
 
     fun onSeekFinished() = actions.seekFinished()
 
+    // 二改新增：取消本次进度条拖动，回到起拖前位置且不触发 seek
+    fun onSeekCancel() = actions.seekCancel()
+
     /** 单击进度条直接 seek,不走暂停/恢复周期。 */
     fun onTapSeek(positionMillis: Long) = actions.tapSeek(positionMillis)
 
@@ -333,6 +336,7 @@ internal class PlayerShellActions(
     val seekStart: () -> Unit,
     val seekTo: (Long) -> Unit,
     val seekFinished: () -> Unit,
+    val seekCancel: () -> Unit, // 二改新增
     val tapSeek: (Long) -> Unit,
     val toggleFullscreen: () -> Unit,
 )
@@ -810,6 +814,14 @@ fun PlayerShell(
                 progress.dragPositionMillis = null
                 if (shouldResume) player.play()
             }
+            keepAwake()
+        },
+        // 二改新增：回原点取消时不 seek，清掉拖拽预览并恢复起拖前的播放状态
+        seekCancel = {
+            val shouldResume = resumeAfterDrag
+            resumeAfterDrag = false
+            progress.dragPositionMillis = null
+            if (shouldResume) player.play()
             keepAwake()
         },
         tapSeek = { target ->

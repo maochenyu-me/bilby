@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
  * - **v2**:"这条视频当前记在哪一 P 的第几秒" —— 拿它判断"该不该换 P"以及"服务端动没动过"。
  *   它不返回流地址,只为读这一对而调它比调 playurl 便宜得多。
  *
- * 看点(`view_points`)和互动信息暂时用不上,不建模。
+ * 二改新增:看点(`view_points`)用于进度条章节磁吸;互动信息仍用不上,不建模。
  */
 @Serializable
 data class PlayerV2Dto(
@@ -32,6 +32,16 @@ data class PlayerV2Dto(
      * **不要不看 [lastPlayCid] 就用它** —— 它是整条视频那一对里的秒数,问 P1 也会回 P7 的值。
      */
     @SerialName("last_play_time") val lastPlayTimeMillis: Long = 0,
+    // 二改新增:章节/看点分段(from/to 为秒)
+    @SerialName("view_points") val viewPoints: List<ViewPointDto> = emptyList(),
+)
+
+/** 二改新增:播放器章节/看点条目,from/to 单位为秒(兼容浮点秒)。 */
+@Serializable
+data class ViewPointDto(
+    val content: String = "",
+    val from: Double = 0.0,
+    val to: Double = 0.0,
 )
 
 @Serializable

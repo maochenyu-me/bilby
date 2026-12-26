@@ -490,6 +490,19 @@
     <string name="settings_swipe_seek_subtitle">Drag left or right on the picture to scrub</string>
     <string name="settings_swipe_brightness_volume">Swipe vertically for brightness and volume</string>
     <string name="settings_swipe_brightness_volume_subtitle">Drag on the left half for brightness, right half for volume</string>
+    <!-- 二改新增：进度条增强 -->
+    <string name="settings_progress_bar_group">Progress bar</string>
+    <string name="settings_progress_fine_scrubbing">Fine scrubbing</string>
+    <string name="settings_progress_fine_scrubbing_subtitle">Slide up while dragging for quarter-speed filmstrip scrubbing, slide down to exit</string>
+    <string name="settings_progress_danmaku_heat">Show danmaku heat</string>
+    <string name="settings_progress_danmaku_heat_subtitle">Draw the full-video danmaku density ridge on the seek bar</string>
+    <string name="settings_progress_snap_origin_cancel">Snap and origin cancel</string>
+    <string name="settings_progress_snap_origin_cancel_subtitle">Snap to chapters and danmaku peaks; drag away and return to the starting point to cancel</string>
+    <string name="settings_progress_pendulum">Seek preview pendulum</string>
+    <string name="settings_progress_pendulum_subtitle">Show sprite preview thumbnails that tilt with drag velocity</string>
+    <string name="player_progress_origin_cancel">Release to cancel seek</string>
+    <string name="player_progress_default_chapter">Chapter</string>
+    <string name="player_progress_peak_highlight">Highlight</string>
     <string name="settings_group_playback">Playback</string>
     <string name="settings_group_quality">Video and audio quality</string>
     <string name="settings_group_sponsorblock">Segment skipping</string>

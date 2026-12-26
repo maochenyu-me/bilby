@@ -79,6 +79,25 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         }
     }
 
+    // 二改新增：进度条增强偏好（默认全关）
+    val progressBarPrefs: Flow<ProgressBarPrefs> = store.data.map { p ->
+        ProgressBarPrefs(
+            fineScrubbing = p[KEY_PROGRESS_FINE_SCRUBBING] ?: false,
+            danmakuHeat = p[KEY_PROGRESS_DANMAKU_HEAT] ?: false,
+            snapAndOriginCancel = p[KEY_PROGRESS_SNAP_ORIGIN_CANCEL] ?: false,
+            seekPreviewPendulum = p[KEY_PROGRESS_PENDULUM] ?: false,
+        )
+    }
+
+    suspend fun saveProgressBarPrefs(value: ProgressBarPrefs) {
+        store.edit { p ->
+            p[KEY_PROGRESS_FINE_SCRUBBING] = value.fineScrubbing
+            p[KEY_PROGRESS_DANMAKU_HEAT] = value.danmakuHeat
+            p[KEY_PROGRESS_SNAP_ORIGIN_CANCEL] = value.snapAndOriginCancel
+            p[KEY_PROGRESS_PENDULUM] = value.seekPreviewPendulum
+        }
+    }
+
     /** 桌面端 mpv 的软件音量（0..2，支持 200%）与静音开关。Android 走系统媒体音量，不读这里。 */
     val desktopAudioPrefs: Flow<DesktopAudioPrefs> = store.data.map { p ->
         DesktopAudioPrefs(
@@ -844,6 +863,11 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         private val KEY_QUEUE_ORDER = stringPreferencesKey("playback_queue_order")
         private val KEY_SHUFFLED = booleanPreferencesKey("playback_shuffled")
         private val KEY_AUTO_PLAY = booleanPreferencesKey("playback_auto_play") // 二改新增
+        // 二改新增：键名与 BiliPai 对齐，默认全 false
+        private val KEY_PROGRESS_FINE_SCRUBBING = booleanPreferencesKey("progress_fine_scrubbing_enabled")
+        private val KEY_PROGRESS_DANMAKU_HEAT = booleanPreferencesKey("progress_peak_danmaku_enabled")
+        private val KEY_PROGRESS_SNAP_ORIGIN_CANCEL = booleanPreferencesKey("progress_snap_and_origin_cancel_enabled")
+        private val KEY_PROGRESS_PENDULUM = booleanPreferencesKey("seek_preview_pendulum_enabled")
         private val KEY_DESKTOP_VOLUME = floatPreferencesKey("desktop_volume")
         private val KEY_DESKTOP_MUTED = booleanPreferencesKey("desktop_muted")
         private val KEY_AUDIO_NORMALIZATION = stringPreferencesKey("player_audio_normalization")
@@ -1109,6 +1133,17 @@ data class PlaybackPrefs(
 ) {
     val autoNext: Boolean get() = endMode == PlayEndMode.Continue
     val shuffled: Boolean get() = order == QueueOrder.Shuffle
+}
+
+/** 二改新增：进度条四项增强开关，默认全部关闭；仅 Android 端读取生效。 */
+data class ProgressBarPrefs(
+    val fineScrubbing: Boolean = false,
+    val danmakuHeat: Boolean = false,
+    val snapAndOriginCancel: Boolean = false,
+    val seekPreviewPendulum: Boolean = false,
+) {
+    val anyEnabled: Boolean
+        get() = fineScrubbing || danmakuHeat || snapAndOriginCancel || seekPreviewPendulum
 }
 
 data class DesktopAudioPrefs(

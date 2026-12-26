@@ -34,3 +34,35 @@
   - `app/src/main/res/mipmap-anydpi/ic_launcher.xml`：background 改指向 `@drawable/ic_launcher_background`
   - `app/src/main/res/drawable/ic_launcher_foreground.xml`、`app/src/debug/res/drawable/ic_launcher_foreground.xml`：颜色换成内联 gradient（`aapt:attr`），路径几何未变；monochrome 层未动；桌面 `app-icon.png` 未动。
 - 后续调整（19:15 版渐变在桌面几乎看不出）：自适应图标只显示中心 72×72，原渐变起止点 (0,0)→(108,108) 的两端被裁掉。收进可见区并加大色差：背景 `start(22,22)→end(86,86)`，`#2E3C78 → #4A5C92(0.46) → #9B7BE8`，柔光中心 (40,34) r58；前景 `#FFFFFF → #D3DBFF`；debug 背景 `#F5F3FF → #D9CFFF`（同样 22→86）。构建 0.0.3（versionCode 3），APK 内 `res/RV.xml` 已确认新渐变值。
+
+## 进度条增强四件套（参考 BiliPai，2026-12-26）
+- 分支：`feat/progress-bar-enhancements`（从 `app` 切出），仅本地提交，未 merge 回 `app`、未 push。Android 端专属，桌面端、听视频页、直播、PiP 均不生效。
+- 入口与默认值：设置 →「播放器外观与手势」（`SettingsSection.Gestures` → `PlayerCustomizationPage` → `GestureCustomizationCards` 底部「进度条」组，仅 `isAndroidUi` 显示）。`ProgressBarPrefs` 四个开关**默认全部关闭**，DataStore 键名与 BiliPai 一致：
+  1. `progress_fine_scrubbing_enabled` 上滑精准时间轴（上滑 36dp 进精准，下滑 12dp 退出迟滞；1/4 速度与窗口；退出精准按相对锚点续滑不跳变；精准态满宽胶片带，有雪碧图铺缩略帧、无雪碧图降级精密刻度尺）
+  2. `progress_peak_danmaku_enabled` 显示弹幕热度（全片 6 分钟分段弹幕算密度山脊，画在轨道与已播进度下层；QUIET/NORMAL/HOT 分档）
+  3. `progress_snap_and_origin_cancel_enabled` 磁吸与回原点取消（普通模式吸附章节 `view_points` 与高能峰值点，精准模式不强行磁吸；拖离起点超阈值再回起点容差内松手不跳转、恢复拖动前播放态并提示「松手取消跳转」）
+  4. `seek_preview_pendulum_enabled` 进度条预览惯性倾斜（显示雪碧图缩略图气泡并随横向拖动速度倾斜，最大 3.5°、精准态 1.75°，85ms 静止或松手回正，减弱动效时恒 0°）
+- 隔离机制：
+  - 配置与数据源经 CompositionLocal（`LocalProgressBarPrefs`、`LocalProgressEnhancementSource`）下发，在 `BilbyApp` 根部提供；桌面端 `source = null` 且不渲染开关组。
+  - `rememberSeekBarEnhancements` 仅在 `enabled = isAndroidUi && !pip && gestures.seek` 且至少一个开关打开、`durationMs > 0` 时工作，否则返回 `null` 且**不发任何网络请求**；`SeekBar` 收到 `enhancements == null` 时走原 `detectHorizontalDragGestures` 与原时间气泡。
+  - `SeekBar` 新增参数均有默认值（`enhancements = null`、`onSeekCancel = null`），`ListenScreen` 等现有调用方零改动。
+- 数据与网络：
+  - 雪碧图走 `/x/player/videoshot`（不签名），`SeekPreviewRepository` 内存缓存 20 条 / 5 分钟；章节看点 `view_points` 复用 `SubtitleRepository.fetchPlayerV2`（3 秒缓存 + 并发归并），新增 `SubtitleRepository.viewPoints`。
+  - 弹幕热度复用 `DanmakuRepository.getSegment` 拉全片 6 分钟分段（`Semaphore(3)` 限并发，按 cid 缓存 5 分钟，取消不缓存），磁吸开启而热度曲线关闭时复用该数据计算峰值吸附点但不绘制曲线。
+  - 雪碧图位图用 Coil3 `SingletonImageLoader` 原尺寸解码（`ImageResult.image` 非空），最多缓存 6 张 sheet 位图，失败记 `BiliLog.w` 并降级。
+- 新增文件（均标 `// 二改新增`）：
+  - `shared/src/commonMain/kotlin/dev/bilby/ui/player/progress/DanmakuHeatPolicy.kt`（纯函数热度分桶/归一化/密度映射）
+  - `shared/src/commonMain/kotlin/dev/bilby/ui/player/progress/ProgressScrubPolicy.kt`（纯策略：迟滞、相对锚点、磁吸/回原点会话、峰值提取、胶片带尺寸、竖屏雪碧图去黑边）
+  - `shared/src/commonMain/kotlin/dev/bilby/ui/player/progress/SeekPreviewPendulum.kt`（摆锤纯函数 + VelocityTracker/Animatable 控制器）
+  - `shared/src/commonMain/kotlin/dev/bilby/ui/player/progress/ProgressEnhancements.kt`（接缝模型 + CompositionLocal + `rememberSeekBarEnhancements` 懒加载装配）
+  - `shared/src/commonMain/kotlin/dev/bilby/ui/player/progress/ProgressEnhancementOverlay.kt`（山脊绘制、胶片带覆盖层、雪碧图增强气泡）
+  - `shared/src/commonMain/kotlin/dev/bilby/data/SeekPreviewRepository.kt`、`DanmakuHeatRepository.kt`
+  - 单测：`shared/src/commonTest/kotlin/dev/bilby/ui/player/progress/ProgressScrubPolicyTest.kt`、`shared/src/commonTest/kotlin/dev/bilby/data/SeekPreviewRepositoryTest.kt`
+- 小改现有文件：`api/dto/SubtitleDto.kt`（`PlayerV2Dto.viewPoints` + `ViewPointDto`）、`data/SubtitleRepository.kt`、`data/SettingsStore.kt`（`ProgressBarPrefs` + Flow/保存方法 + 4 键）、`ui/settings/SettingsViewModel.kt`、`ui/settings/PlayerCustomizationPage.kt`、`ui/BilbyApp.kt`、`ui/player/PlayerShell.kt`（`PlayerShellActions.seekCancel` + `PlayerShellScope.onSeekCancel()`，取消时恢复 `resumeAfterDrag` 与 `dragPositionMillis`）、`ui/video/BilbyPlayer.kt`（`bvid` 参数与门控接线）、`ui/video/VideoScreen.kt`（传 `bvid`）、`ui/components/SeekBar.kt`（新 pointerInput 分支、山脊绘制、增强气泡分支）、中英 `strings.xml`（12 个新 key）。
+- 验证（未跑 Gradle 构建/打包，真机测试留给克喵）：
+  - 用缓存 Kotlin 2.4.21 编译器 + serialization 插件独立编译纯策略与 `VideoshotData` 并跑 JUnit 4，**12/12 通过**；进程 classpath 需带 `kotlin-reflect`，否则 Kotlin data class 默认参数生成 `ERROR_EXPR 'Default Stub'`。
+  - 关键 Compose/Coil3 API（`awaitEachGesture`/`drag`/`awaitHorizontalTouchSlopOrCancellation`、`AnimationSpecKt.spring(visibilityThreshold=...)`、`Animatable(0f)` 工厂、`ImageResult.image`、`Size.ORIGINAL`）均已用 `javap` 核对；两个 `strings.xml` 通过 XML 解析与 12 key 对齐检查；临时目录已清理。
+- 已知边界：
+  - 弹幕全零、分段拉取失败或接口无数据时不画热度山脊；首次开启热度需并发拉最多全片分段，约几秒后才出现山脊/峰值点。
+  - 部分稿件无 `view_points`（章节）或无雪碧图（`videoshot` 为空）属正常：无章节则只吸峰值点，无雪碧图降级精密刻度尺/纯时间气泡。
+  - 增强会话的 `pointerInput` 以精准/磁吸/摆锤开关为 key，拖动途中去设置里关掉开关会取消当前手势并按取消跳转处理（恢复原播放态）。

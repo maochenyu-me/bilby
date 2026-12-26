@@ -573,6 +573,19 @@
     <string name="settings_swipe_seek_subtitle">在画面上左右拖动跳转播放位置</string>
     <string name="settings_swipe_brightness_volume">纵向滑动调节亮度与音量</string>
     <string name="settings_swipe_brightness_volume_subtitle">左半屏上下拖动调节亮度，右半屏调节音量</string>
+    <!-- 二改新增：进度条增强 -->
+    <string name="settings_progress_bar_group">进度条</string>
+    <string name="settings_progress_fine_scrubbing">上滑精准时间轴</string>
+    <string name="settings_progress_fine_scrubbing_subtitle">拖动进度条时上滑进入四分之一精度胶片时间轴，下滑退出</string>
+    <string name="settings_progress_danmaku_heat">显示弹幕热度</string>
+    <string name="settings_progress_danmaku_heat_subtitle">在进度条上绘制全片弹幕热度山脊，按全部分段弹幕统计</string>
+    <string name="settings_progress_snap_origin_cancel">磁吸与回原点取消</string>
+    <string name="settings_progress_snap_origin_cancel_subtitle">靠近章节与弹幕高能点自动吸附，拖出后再拖回起点松手可取消跳转</string>
+    <string name="settings_progress_pendulum">进度条预览惯性倾斜</string>
+    <string name="settings_progress_pendulum_subtitle">拖动时显示雪碧图缩略图气泡，并随拖动速度惯性倾斜</string>
+    <string name="player_progress_origin_cancel">松手取消跳转</string>
+    <string name="player_progress_default_chapter">章节</string>
+    <string name="player_progress_peak_highlight">高能时刻</string>
     <string name="settings_group_playback">播放</string>
     <string name="settings_group_quality">画质与音质</string>
     <string name="settings_group_sponsorblock">跳过片段</string>

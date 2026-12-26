@@ -29,6 +29,7 @@ import dev.bilby.data.LlmConfig
 import dev.bilby.data.NavigationPrefs
 import dev.bilby.data.PlayEndMode
 import dev.bilby.data.PlayerLayoutPrefs
+import dev.bilby.data.ProgressBarPrefs
 import dev.bilby.data.SettingsStore
 import dev.bilby.data.SponsorBlockPrefs
 import dev.bilby.player.hardwareDecodableCodecIds
@@ -85,6 +86,8 @@ data class SettingsUiState(
     val endMode: PlayEndMode = PlayEndMode.Continue,
     /** 二改新增：进入视频页（含直播）是否自动起播。见 [dev.bilby.data.PlaybackPrefs.autoPlay]。 */
     val autoPlay: Boolean = true,
+    /** 二改新增：进度条增强开关，默认全关。 */
+    val progressBar: ProgressBarPrefs = ProgressBarPrefs(),
     /** 见 [dev.bilby.data.PlayerPrefs.pbpOutroCompletion]。 */
     val pbpOutroCompletion: Boolean = true,
     /** 排除的 UP 主,名字已经带上。为空时那一行不显示 —— 没排除过的人不需要看见这个概念。 */
@@ -293,6 +296,9 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch {
+            settings.progressBarPrefs.collect { prefs -> _state.update { it.copy(progressBar = prefs) } } // 二改新增
+        }
+        viewModelScope.launch {
             settings.appearancePrefs.collect { prefs -> _state.update { it.copy(appearance = prefs) } }
         }
         viewModelScope.launch {
@@ -434,6 +440,12 @@ class SettingsViewModel(
             val prefs = settings.playbackPrefs.first()
             settings.savePlaybackPrefs(prefs.copy(autoPlay = value))
         }
+    }
+
+    /** 二改新增：保存进度条增强开关（整组四个布尔值互不覆盖其他偏好）。 */
+    fun setProgressBarPrefs(value: ProgressBarPrefs) {
+        _state.update { it.copy(progressBar = value) }
+        persist { settings.saveProgressBarPrefs(value) }
     }
 
     /**

@@ -2,8 +2,12 @@ package dev.bilby.ui.components
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +36,19 @@ import dev.bilby.formatDurationMillis
 import dev.bilby.ui.LocalWindowVisible
 import dev.bilby.ui.theme.Spacing
 import dev.bilby.ui.theme.rememberClockFont
+// 二改新增
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.platform.LocalHapticFeedback
+import dev.bilby.ui.player.progress.FINE_SCRUB_ENTER_UPWARD_DP
+import dev.bilby.ui.player.progress.FINE_SCRUB_EXIT_UPWARD_DP
+import dev.bilby.ui.player.progress.ProgressScrubConfig
+import dev.bilby.ui.player.progress.ProgressScrubSession
+import dev.bilby.ui.player.progress.SeekBarEnhancements
+import dev.bilby.ui.player.progress.SeekEnhancedBubble
+import dev.bilby.ui.player.progress.SeekProgressFilmstripOverlay
+import dev.bilby.ui.player.progress.drawProgressHeatRidge
+import dev.bilby.ui.player.progress.rememberSeekPreviewPendulumController
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -113,6 +130,9 @@ fun SeekBar(
     segments: List<SeekBarSegment> = emptyList(),
     onTapSeek: ((Long) -> Unit)? = null,
     compact: Boolean = false,
+    // 二改新增：进度条增强配置，null 时完全保持原行为
+    enhancements: SeekBarEnhancements? = null,
+    onSeekCancel: (() -> Unit)? = null,
 ) {
     SeekBar(
         positionProvider = { position },
@@ -132,6 +152,8 @@ fun SeekBar(
         segments = segments,
         onTapSeek = onTapSeek,
         compact = compact,
+        enhancements = enhancements,
+        onSeekCancel = onSeekCancel,
     )
 }
 
@@ -191,6 +213,9 @@ fun SeekBar(
     onTapSeek: ((Long) -> Unit)? = null,
     /** 桌面小窗等极窄容器使用的紧凑触摸高度(32dp),普通内嵌与全屏维持 48dp。 */
     compact: Boolean = false,
+    // 二改新增：进度条增强配置，null 时完全保持原行为
+    enhancements: SeekBarEnhancements? = null,
+    onSeekCancel: (() -> Unit)? = null,
 ) {
     val reducedMotion = rememberReducedMotion()
     val windowVisible = LocalWindowVisible.current
@@ -263,6 +288,17 @@ fun SeekBar(
     }
 
     val isTouchLike by rememberUpdatedState(LocalPointerSource.current.isTouchLike)
+    // 二改新增：增强会话状态与摆锤控制器（开关全关时无人读取，不产生动画开销）
+    var fineScrubbingActive by remember { mutableStateOf(false) }
+    var activeSnapLabel by remember { mutableStateOf<String?>(null) }
+    var dragOriginMillis by remember { mutableStateOf(0L) }
+    val pendulumController = rememberSeekPreviewPendulumController(enabled = enhancements?.pendulumEnabled == true)
+    val haptics = LocalHapticFeedback.current
+    val latestHaptics by rememberUpdatedState(haptics)
+    val latestOnSeekCancel by rememberUpdatedState(onSeekCancel)
+    val currentEnhancements by rememberUpdatedState(enhancements)
+    val heatFillPath = remember { Path() }
+    val heatLinePath = remember { Path() }
     val label = stringResource(Res.string.player_progress)
     val wavePath = remember { Path() }
 
@@ -305,42 +341,133 @@ fun SeekBar(
                     }
                 }
             }
-            .pointerInput(duration) {
+            .pointerInput(
+                duration,
+                enhancements?.fineScrubbingEnabled,
+                enhancements?.snapAndOriginCancelEnabled,
+                enhancements?.pendulumEnabled,
+            ) {
                 if (duration <= 0) return@pointerInput
-                var dragFraction = 0f
-                var relativeMode = true
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        dragging = true
-                        relativeMode = isTouchLike
-                        latestOnSeekStart()
-                        if (relativeMode) {
-                            dragFraction = currentFraction()
-                        } else {
-                            latestOnSeekTo(offset.x.toFraction().toPosition(duration))
-                        }
-                    },
-                    onDragEnd = {
+                val enh = enhancements
+                if (enh != null && (enh.fineScrubbingEnabled || enh.snapAndOriginCancelEnabled)) {
+                    // 二改新增：精准时间轴 + 磁吸 + 回原点取消会话（上滑进精准、下滑退出；回原点松手不跳转）
+                    val session = ProgressScrubSession()
+                    val scrubConfig = ProgressScrubConfig(
+                        fineScrubbingEnabled = enh.fineScrubbingEnabled,
+                        snapAndOriginCancelEnabled = enh.snapAndOriginCancelEnabled,
+                    )
+                    val enterFinePx = FINE_SCRUB_ENTER_UPWARD_DP.dp.toPx()
+                    val exitFinePx = FINE_SCRUB_EXIT_UPWARD_DP.dp.toPx()
+                    var dragInProgress = false
+                    val endLocalDrag = {
                         dragging = false
-                        latestOnSeekFinished()
-                    },
-                    onDragCancel = {
-                        dragging = false
-                        latestOnSeekFinished()
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        if (relativeMode) {
-                            val usable = widthPx - insetPx * 2
-                            if (usable > 0f) {
-                                dragFraction = (dragFraction + dragAmount / usable).coerceIn(0f, 1f)
-                                latestOnSeekTo(dragFraction.toPosition(duration))
+                        fineScrubbingActive = false
+                        activeSnapLabel = null
+                        pendulumController.onDragEnd()
+                    }
+                    try {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+                                change.consume()
+                            } ?: return@awaitEachGesture
+                            val originMs = latestPositionProvider().coerceIn(0L, duration)
+                            val startResult = session.start(
+                                originPositionMs = originMs,
+                                touchX = dragStart.position.x,
+                                touchY = dragStart.position.y,
+                                containerWidthPx = widthPx.toFloat(),
+                                durationMs = duration,
+                                relativeDragEnabled = isTouchLike,
+                                insetPx = insetPx,
+                            )
+                            dragInProgress = true
+                            dragOriginMillis = originMs
+                            dragging = true
+                            fineScrubbingActive = false
+                            activeSnapLabel = null
+                            pendulumController.onDragStart()
+                            latestOnSeekStart()
+                            latestOnSeekTo(startResult.targetPositionMs)
+                            val updateDrag: (PointerInputChange) -> Unit = { change ->
+                                change.consume()
+                                val res = session.update(
+                                    touchX = change.position.x,
+                                    touchY = change.position.y,
+                                    containerWidthPx = widthPx.toFloat(),
+                                    durationMs = duration,
+                                    config = scrubConfig,
+                                    enterFinePx = enterFinePx,
+                                    exitFinePx = exitFinePx,
+                                    snapPoints = currentEnhancements?.snapPoints ?: enh.snapPoints,
+                                    originCancelLabel = currentEnhancements?.labels?.originCancel ?: enh.labels.originCancel,
+                                    insetPx = insetPx,
+                                )
+                                fineScrubbingActive = res.fineScrubbingActive
+                                activeSnapLabel = res.snapLabel
+                                pendulumController.onDragMove(change, res.fineScrubbingActive)
+                                latestOnSeekTo(res.targetPositionMs)
+                                if (res.enteredFineScrubbing || res.enteredNewSnap) {
+                                    latestHaptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
+                                }
                             }
-                        } else {
-                            latestOnSeekTo(change.position.x.toFraction().toPosition(duration))
+                            updateDrag(dragStart)
+                            val completed = drag(dragStart.id) { change -> updateDrag(change) }
+                            endLocalDrag()
+                            dragInProgress = false
+                            if (completed && session.resolveCommitPositionMs() != null) {
+                                latestOnSeekFinished()
+                            } else {
+                                latestOnSeekCancel?.invoke()
+                            }
                         }
-                    },
-                )
+                    } finally {
+                        if (dragInProgress) {
+                            dragInProgress = false
+                            endLocalDrag()
+                            latestOnSeekCancel?.invoke()
+                        }
+                    }
+                } else {
+                    var dragFraction = 0f
+                    var relativeMode = true
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = true
+                            relativeMode = isTouchLike
+                            if (enh?.pendulumEnabled == true) pendulumController.onDragStart()
+                            latestOnSeekStart()
+                            if (relativeMode) {
+                                dragFraction = currentFraction()
+                            } else {
+                                latestOnSeekTo(offset.x.toFraction().toPosition(duration))
+                            }
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            pendulumController.onDragEnd()
+                            latestOnSeekFinished()
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            pendulumController.onDragEnd()
+                            latestOnSeekFinished()
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            if (enh?.pendulumEnabled == true) pendulumController.onDragMove(change, false)
+                            if (relativeMode) {
+                                val usable = widthPx - insetPx * 2
+                                if (usable > 0f) {
+                                    dragFraction = (dragFraction + dragAmount / usable).coerceIn(0f, 1f)
+                                    latestOnSeekTo(dragFraction.toPosition(duration))
+                                }
+                            } else {
+                                latestOnSeekTo(change.position.x.toFraction().toPosition(duration))
+                            }
+                        },
+                    )
+                }
             }
             // 点一下直接跳过去。和拖拽分成两个 pointerInput:合在一起就得自己区分
             // "按下没动"和"按下拖了",而这正是两个手势检测器各自已经做过的事。
@@ -360,6 +487,20 @@ fun SeekBar(
             val start = insetPx
             val span = (size.width - insetPx * 2).coerceAtLeast(0f)
             fun x(f: Float) = start + span * f
+            // 二改新增：弹幕热度山脊画在轨道线与进度下层，向上隆起不遮进度
+            val heatSamples = enhancements?.takeIf { it.danmakuHeatEnabled }?.heatSamples.orEmpty()
+            if (heatSamples.size >= 2) {
+                drawProgressHeatRidge(
+                    samples = heatSamples,
+                    startX = x(0f),
+                    spanPx = span,
+                    centerY = trackY,
+                    trackPx = trackPx,
+                    color = activeColor,
+                    fillPath = heatFillPath,
+                    linePath = heatLinePath,
+                )
+            }
             // **波浪模式下未播段从已播段末端隔一道缝才开始**,不从头铺到尾:铺满的话波浪是叠在
             // 一条直线上画的,像一根线上缠着另一根。M3E 的 wavy indicator 就是这样断开的。
             val restStart = if (wavy && fraction > 0f) {
@@ -455,7 +596,66 @@ fun SeekBar(
         // 下去整条控制条就往上长一截,手指下的东西跟着挪。水平方向跟着滑块,贴边时收在条内。
         // 鼠标悬停但未按住时预览光标处时间(及所在跳过段落名称),用 inverseSurface 与按住态主色区分。
         val currentHoverX = hoverX
-        if (timeBubble && duration > 0 && (dragging || currentHoverX != null)) {
+        val activeEnhancements = enhancements
+        if (timeBubble && duration > 0 && activeEnhancements != null && dragging) {
+            // 二改新增：增强气泡分支（精准胶片带 / 带雪碧图的倾斜气泡 / 吸附提示）
+            val gapPx = with(density) { (BubbleGap + ThumbRadiusDragging).roundToPx() }
+            val targetMillis = latestPositionProvider()
+            if (activeEnhancements.fineScrubbingEnabled && fineScrubbingActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .layout { measurable, constraints ->
+                            val bubble = measurable.measure(
+                                constraints.copy(minWidth = widthPx, maxWidth = widthPx, minHeight = 0),
+                            )
+                            layout(0, 0) {
+                                bubble.place(0, -bubble.height - gapPx)
+                            }
+                        },
+                ) {
+                    SeekProgressFilmstripOverlay(
+                        enhancements = activeEnhancements,
+                        targetPositionMs = targetMillis,
+                        originPositionMs = dragOriginMillis,
+                        bufferedPositionMs = latestBufferedProvider(),
+                        durationMs = duration,
+                        stripWidthPx = widthPx,
+                        activeColor = activeColor,
+                        activeSnapLabel = activeSnapLabel,
+                    )
+                }
+            } else {
+                SeekEnhancedBubble(
+                    enhancements = activeEnhancements,
+                    targetPositionMs = targetMillis,
+                    durationMs = duration,
+                    segmentLabel = null,
+                    snapLabel = activeSnapLabel,
+                    bubbleContainer = activeColor,
+                    bubbleContent = contentColorFor(activeColor),
+                    bubbleShape = MaterialTheme.shapes.small,
+                    tiltDegreesProvider = { pendulumController.tiltDegrees },
+                    applyTilt = activeEnhancements.pendulumEnabled && !reducedMotion,
+                    textStyle = MaterialTheme.typography.labelLarge,
+                    clockFont = rememberClockFont(),
+                    segmentTextStyle = MaterialTheme.typography.labelMedium,
+                    spacingHorizontal = Spacing.Tight,
+                    spacingVertical = Spacing.Hair,
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .layout { measurable, constraints ->
+                            val bubble = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                            layout(0, 0) {
+                                val bubbleCenter = insetPx + (widthPx - insetPx * 2) * currentFraction()
+                                val x = (bubbleCenter - bubble.width / 2f).roundToInt()
+                                    .coerceIn(0, (widthPx - bubble.width).coerceAtLeast(0))
+                                bubble.place(x, -bubble.height - gapPx)
+                            }
+                        },
+                )
+            }
+        } else if (timeBubble && duration > 0 && (dragging || currentHoverX != null)) {
             val fraction = currentFraction()
             val gapPx = with(density) { (BubbleGap + ThumbRadiusDragging).roundToPx() }
             val previewing = !dragging && currentHoverX != null
