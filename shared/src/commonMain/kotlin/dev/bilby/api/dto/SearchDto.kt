@@ -76,6 +76,38 @@ data class SearchSuggestDto(
     val result: kotlinx.serialization.json.JsonElement? = null,
 )
 
+// 二改新增：热搜接口 DTO（接口事实见 notes/search-hot.md）。icon 可能是字符串、数字或带 url 的对象，用 JsonElement 收。
+@Serializable
+data class SearchHotItemDto(
+    val keyword: String = "",
+    @SerialName("show_name") val showName: String = "",
+    val icon: kotlinx.serialization.json.JsonElement? = null,
+    @SerialName("show_live_icon") val showLiveIcon: Boolean = false,
+    @SerialName("recommend_reason") val recommendReason: String = "",
+)
+
+@Serializable
+data class SearchHotTrendingDto(
+    val list: List<SearchHotItemDto> = emptyList(),
+    @SerialName("top_list") val topList: List<SearchHotItemDto> = emptyList(),
+)
+
+/** `wbi/search/square` 的 data 节点。 */
+@Serializable
+data class SearchHotSquareDto(
+    val trending: SearchHotTrendingDto? = null,
+    @SerialName("v_voucher") val vVoucher: String? = null,
+)
+
+/** 兜底 `s.search.bilibili.com/main/hotword`：list / top_list 在根节点，没有 data 信封。 */
+@Serializable
+data class SearchHotwordRootDto(
+    val code: Int = 0,
+    val message: String = "",
+    val list: List<SearchHotItemDto> = emptyList(),
+    @SerialName("top_list") val topList: List<SearchHotItemDto> = emptyList(),
+)
+
 @Serializable
 data class SearchArticleItemDto(
     /** cv 号。 */

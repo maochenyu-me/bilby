@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bilby.resources.*
 import dev.bilby.ui.theme.Dimens
@@ -88,6 +89,9 @@ fun SearchField(
      * 展开态(下半屏的结果与浮动按钮都不画)。
      */
     releaseFocusWithKeyboard: Boolean = true,
+    // 二改新增：调用方可单独加高框体与放大镜，默认值不影响其他页面与桌面端
+    minHeight: Dp = FieldHeight,
+    iconSize: Dp = Dimens.IconInline,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val effectiveFocusRequester = focusRequester ?: remember { FocusRequester() }
@@ -121,7 +125,7 @@ fun SearchField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = FieldHeight)
+            .heightIn(min = minHeight)
             .background(
                 color = container,
                 shape = MaterialTheme.shapes.largeIncreased,
@@ -134,7 +138,7 @@ fun SearchField(
             imageVector = Icons.Filled.Search,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(Dimens.IconInline),
+            modifier = Modifier.size(iconSize),
         )
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty() && placeholder.isNotEmpty()) {

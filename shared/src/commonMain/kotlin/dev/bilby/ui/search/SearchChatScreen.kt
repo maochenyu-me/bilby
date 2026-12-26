@@ -35,6 +35,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
@@ -121,6 +122,8 @@ import dev.bilby.ui.AdaptiveListContent
 import dev.bilby.ui.BilbyWindowSize
 import dev.bilby.ui.isAtLeast
 import dev.bilby.ui.rememberBilbyWindowSize
+import dev.bilby.ui.rememberIsHeightCompact // 二改新增
+import dev.bilby.ui.isAndroidUi // 二改新增
 import dev.bilby.ui.components.AgentTurnView
 import dev.bilby.ui.components.AgentQuestionBubble
 import dev.bilby.agent.TraceItem
@@ -194,7 +197,7 @@ class AgentActions(
  * 同一个组件([SidePanelLayout]),搜索框旁不另设按钮。**窄屏**一次只放得下一种,右下角的
  * 「问助理」拿框里的词切进助理那一屏,左上的返回回到结果。
  *
- * 结果页只有结果——无热搜、无"换一批"(DESIGN 2.2/3.4)。历史是自己敲过的字,不在此列。
+ * 结果页只有结果——无"换一批"(DESIGN 2.2/3.4)。上游不放热搜;二改为 Android 提供默认关闭的着陆页热搜开关。
  */
 @Composable
 fun SearchChatScreen(
@@ -220,6 +223,11 @@ fun SearchChatScreen(
     onSuggestionClick: (String) -> Unit = {},
     /** 空闲态是否使用居中品牌搜索着陆页;关闭时退回经典顶栏搜索页。 */
     searchLanding: Boolean = true,
+    // 二改新增：Android 可选热搜，默认 false 时着陆页行为与上游一致（仅框体加大）
+    searchHotEnabled: Boolean = false,
+    searchHotState: SearchHotUiState = SearchHotUiState(),
+    onSearchHotLoad: () -> Unit = {},
+    onSearchHotRefresh: () -> Unit = {},
     /** 从搜索结果退回着陆页/初始搜索页(系统返回键或底栏再点搜索 tab)。 */
     onBackToLanding: () -> Unit = {},
     /** 快捷键(`Ctrl+F` / `/`)请求聚焦主搜索框的计数器。 */
@@ -264,6 +272,10 @@ fun SearchChatScreen(
                 onSuggestionClick(term)
             },
             searchLanding = searchLanding,
+            searchHotEnabled = searchHotEnabled,
+            searchHotState = searchHotState,
+            onSearchHotLoad = onSearchHotLoad,
+            onSearchHotRefresh = onSearchHotRefresh,
             onBackToLanding = {
                 focusManager.clearFocus()
                 onBackToLanding()
@@ -335,6 +347,10 @@ private val AgentPanelMinWidth = 320.dp
 
 /** 宽屏搜索栏的最大宽度。再宽,左端的放大镜和右端的清除键就隔得太远,一眼看不全。 */
 private val SearchBarMaxWidth = 720.dp
+
+// 二改新增：着陆页搜索框固定 56dp / 放大镜 24dp，不受热搜开关来回切换影响
+private val LandingFieldHeight = 56.dp
+private val LandingFieldIconSize = 24.dp
 
 /** 搜索着陆页上留白与下内容区的纵向比例(2:3),输入法弹出时整列等比压缩。 */
 private const val LandingTopWeight = 2f
@@ -427,6 +443,10 @@ private fun NormalSearch(
     suggestions: List<SearchSuggestion>,
     onSuggestionClick: (String) -> Unit,
     searchLanding: Boolean = true,
+    searchHotEnabled: Boolean = false,
+    searchHotState: SearchHotUiState = SearchHotUiState(),
+    onSearchHotLoad: () -> Unit = {},
+    onSearchHotRefresh: () -> Unit = {},
     onBackToLanding: () -> Unit = {},
     focusSearchNonce: Int = 0,
     refreshing: Boolean = false,
@@ -582,6 +602,8 @@ private fun NormalSearch(
             dropdown = dropdown,
             focusRequester = searchFocusRequester,
             fieldModifier = fieldKeyModifier,
+            fieldMinHeight = if (inLanding && isAndroidUi) LandingFieldHeight else 48.dp,
+            fieldIconSize = if (inLanding && isAndroidUi) LandingFieldIconSize else Dimens.IconInline,
         )
     }
     val scrollingPanel: @Composable (@Composable (Modifier) -> Unit, Boolean, Boolean) -> Unit =
@@ -619,24 +641,131 @@ private fun NormalSearch(
         }
 
     if (inLanding) {
-        val landingPanel: (@Composable (Modifier) -> Unit)? = when {
-            typing -> suggestionDropdown
-            history.isNotEmpty() -> historyPanel
-            else -> null
+        // 二改新增：热搜开启时上移品牌与搜索框，下方热搜与最近搜索分尺寸排布；关闭时走原结构。
+        val onHotKeywordClick: (String) -> Unit = { term ->
+            keyboard?.hide()
+            focusManager.clearFocus()
+            onHistoryClick(term)
+        }
+        var hotSheetOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(searchHotEnabled) {
+            if (searchHotEnabled) onSearchHotLoad()
         }
         Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxSize().imePadding(),
-            ) {
-                LandingTopBar(wide = wide, trailing = panelToggle)
-                Spacer(modifier = Modifier.weight(LandingTopWeight))
-                BilbyBrandLockup(wide = wide)
-                Spacer(modifier = Modifier.height(Spacing.Loose))
-                bar(null)
-                Box(modifier = Modifier.weight(LandingBottomWeight).fillMaxWidth()) {
-                    landingPanel?.let { panel ->
-                        scrollingPanel(panel, true, false)
+            if (searchHotEnabled) {
+                val compactHeight = rememberIsHeightCompact()
+                val landingWindowSize = rememberBilbyWindowSize()
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxSize().imePadding(),
+                ) {
+                    LandingTopBar(wide = wide, trailing = panelToggle)
+                    val topGap = when {
+                        focused || compactHeight -> Spacing.Tight
+                        wide -> Spacing.Spacious
+                        else -> Spacing.Loose
+                    }
+                    Spacer(modifier = Modifier.height(topGap))
+                    BilbyBrandLockup(wide = wide)
+                    Spacer(modifier = Modifier.height(if (compactHeight) Spacing.Cozy else Spacing.Loose))
+                    bar(null)
+                    Spacer(modifier = Modifier.height(Spacing.Tight))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.Comfortable),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        val alignedModifier = Modifier.widthIn(max = SearchBarMaxWidth).fillMaxWidth()
+                        when {
+                            typing -> suggestionDropdown(
+                                alignedModifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                            )
+                            compactHeight -> Row(
+                                modifier = alignedModifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.Cozy),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState()),
+                                ) {
+                                    SearchHotPreviewSection(
+                                        state = searchHotState,
+                                        columns = if (wide) 3 else 2,
+                                        onKeywordClick = onHotKeywordClick,
+                                        onOpenFullList = { hotSheetOpen = true },
+                                        onRefresh = onSearchHotRefresh,
+                                    )
+                                }
+                                if (history.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .verticalScroll(rememberScrollState()),
+                                    ) {
+                                        SearchHistoryPanel(
+                                            history = history,
+                                            onClick = onHistoryClick,
+                                            onRemove = onHistoryRemove,
+                                            onClear = onHistoryClear,
+                                            onDialogOpenChange = { historyDialogOpen = it },
+                                            horizontalPadding = 0.dp,
+                                        )
+                                    }
+                                }
+                            }
+                            else -> Column(
+                                modifier = alignedModifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                SearchHotPreviewSection(
+                                    state = searchHotState,
+                                    columns = searchHotPreviewColumns(landingWindowSize),
+                                    onKeywordClick = onHotKeywordClick,
+                                    onOpenFullList = { hotSheetOpen = true },
+                                    onRefresh = onSearchHotRefresh,
+                                )
+                                if (history.isNotEmpty()) {
+                                    Spacer(Modifier.height(Spacing.Tight))
+                                    SearchHistoryPanel(
+                                        history = history,
+                                        onClick = onHistoryClick,
+                                        onRemove = onHistoryRemove,
+                                        onClear = onHistoryClear,
+                                        onDialogOpenChange = { historyDialogOpen = it },
+                                        horizontalPadding = 0.dp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                val landingPanel: (@Composable (Modifier) -> Unit)? = when {
+                    typing -> suggestionDropdown
+                    history.isNotEmpty() -> historyPanel
+                    else -> null
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxSize().imePadding(),
+                ) {
+                    LandingTopBar(wide = wide, trailing = panelToggle)
+                    Spacer(modifier = Modifier.weight(LandingTopWeight))
+                    BilbyBrandLockup(wide = wide)
+                    Spacer(modifier = Modifier.height(Spacing.Loose))
+                    bar(null)
+                    Box(modifier = Modifier.weight(LandingBottomWeight).fillMaxWidth()) {
+                        landingPanel?.let { panel ->
+                            scrollingPanel(panel, true, false)
+                        }
                     }
                 }
             }
@@ -649,6 +778,17 @@ private fun NormalSearch(
                     )
                 }
             }
+        }
+        if (searchHotEnabled && hotSheetOpen) {
+            SearchHotRankingSheet(
+                state = searchHotState,
+                onDismiss = { hotSheetOpen = false },
+                onRefresh = onSearchHotRefresh,
+                onKeywordClick = { term ->
+                    hotSheetOpen = false
+                    onHotKeywordClick(term)
+                },
+            )
         }
         return
     }
@@ -815,6 +955,8 @@ private fun SearchBarRow(
     dropdown: (@Composable (Modifier) -> Unit)? = null,
     focusRequester: FocusRequester? = null,
     fieldModifier: Modifier = Modifier,
+    fieldMinHeight: Dp = 48.dp, // 二改新增：仅着陆页传入 56dp，其余调用默认 48dp
+    fieldIconSize: Dp = Dimens.IconInline,
 ) {
     val captionSlot = if (inLanding) EmptyCaptionSlot else rememberCaptionSlot()
     val hasTrailing = trailing != null || captionSlot.buttons != null
@@ -870,6 +1012,8 @@ private fun SearchBarRow(
                         onSearch = onSearch,
                         focusRequester = focusRequester,
                         modifier = fieldModifier,
+                        minHeight = fieldMinHeight,
+                        iconSize = fieldIconSize,
                     )
                 }
                 Spacer(
@@ -892,6 +1036,8 @@ private fun SearchBarRow(
                         onSearch = onSearch,
                         focusRequester = focusRequester,
                         modifier = fieldModifier,
+                        minHeight = fieldMinHeight,
+                        iconSize = fieldIconSize,
                     )
                 }
             }
@@ -1118,8 +1264,8 @@ private class CollapsingBar {
 }
 
 /**
- * 最近搜过的词,一排可换行的 chip。**是自己敲过的字,不是热搜词** —— 后者是把别人的热门查询
- * 推给你,属于 DESIGN 2.2 禁掉的推送式入口;这里只是省一次重复输入。
+ * 最近搜过的词,一排可换行的 chip。**是自己敲过的字,不是热搜词** —— 这里只是省一次重复输入,
+ * 与可选的热搜区块彼此独立。
  *
  * **chip 而不是一行一条。** 一行一条时五条就是一屏,上限因此只敢给五;chip 按词长排,几十个
  * 词也只占几行,要找的那个一眼扫得到。历史本身不设上限(见 SettingsStore.searchHistory)。
@@ -1137,6 +1283,7 @@ private fun SearchHistoryPanel(
     onClear: () -> Unit,
     onDialogOpenChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
+    horizontalPadding: Dp = Spacing.Comfortable, // 二改新增：外层已对齐搜索框左右边距时传 0.dp
 ) {
     var editing by remember { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
@@ -1150,7 +1297,7 @@ private fun SearchHistoryPanel(
         if (history.isEmpty()) editing = false
     }
     BackHandler(enabled = editing) { editing = false }
-    Column(modifier = modifier.padding(horizontal = Spacing.Comfortable, vertical = Spacing.Tight)) {
+    Column(modifier = modifier.padding(horizontal = horizontalPadding, vertical = Spacing.Tight)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 stringResource(Res.string.search_history_title),

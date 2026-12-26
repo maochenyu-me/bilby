@@ -66,3 +66,26 @@
   - 弹幕全零、分段拉取失败或接口无数据时不画热度山脊；首次开启热度需并发拉最多全片分段，约几秒后才出现山脊/峰值点。
   - 部分稿件无 `view_points`（章节）或无雪碧图（`videoshot` 为空）属正常：无章节则只吸峰值点，无雪碧图降级精密刻度尺/纯时间气泡。
   - 增强会话的 `pointerInput` 以精准/磁吸/摆锤开关为 key，拖动途中去设置里关掉开关会取消当前手势并按取消跳转处理（恢复原播放态）。
+
+## 热搜榜单（参考 BiliPai，Android 专属，2026-12-26）
+- 分支：`feat/search-hot-search`（从 `app` 切出）。默认关闭，DataStore 键 `search_hot_enabled`（存于 `AppearancePrefs.searchHotEnabled`）。
+- 入口与开关：设置 → 外观 →「搜索着陆页」正下方「热搜榜单」（仅 `isAndroidUi` 显示）。总开关关闭时热搜区完全消失、零热搜请求；开启后标题栏有「完整榜单 ›」、刷新、眼睛，眼睛只做会话内临时折叠（显示「已隐藏热搜」，不改持久开关）。
+- 着陆页适配（仅 Android 生效；桌面端搜索框与着陆页保持上游原样）：
+  - 着陆页搜索框 56dp、放大镜 24dp（`SearchField` 新增可选 `minHeight` / `iconSize` 默认原值；结果页顶栏与其他页面仍 48dp / 20dp）。框尺寸不随热搜开关变化。
+  - 热搜关闭：保持原权重 2:3 布局，只换上面框体尺寸。热搜开启：品牌与搜索框上移（普通竖屏顶距 24dp、宽屏 32dp、聚焦/紧凑高度 8dp），下方与搜索框左右对齐限宽 `720.dp`。
+  - 非紧凑高度：热搜（Compact <600dp 2 列，其余 3 列；前 10 条纯文字行、无序号、行尾 icon→直播标→推荐理由）在上、原最近搜索 chip 在下，同一纵向滚动列；打字有补全词时只显示补全列表。
+  - 紧凑高度（`rememberIsHeightCompact()`，<480dp 手机横屏）：下方左右双栏，左栏热搜独立滚动、右栏最近搜索独立滚动，最近搜索为空时热搜单列；外层 `imePadding` 保证键盘弹出时搜索框不被挤掉。
+  - 点热搜词：收键盘清焦点，复用 `SearchChatViewModel.searchFromHistory` 填词直搜并记入历史；忽略接口 `uri`/`goto`。
+- 完整榜单：`PaneSheet`（`skipPartiallyExpanded = true`），标题 `bilibili 热搜`，顶栏刷新按钮 + 下拉刷新；拉前 30 条（置顶 `top_list` 红色向上箭头不占名次，普通 1~3 名主题色斜体粗体，其余次级色数字，行间缩进细分割线），不带 BiliPai 位图横幅。
+- 数据与网络：
+  - 主路 `GET /x/web-interface/wbi/search/square`（WBI 签名，`Referer: https://search.bilibili.com/`）解析 `data.trending.top_list/list`；失败、风控 `v_voucher` 或空列表时兜底 `https://s.search.bilibili.com/main/hotword`（根节点 `top_list/list`，走 `BiliClient.kt` 新增 `getRootJson`）。
+  - `icon` 用 `JsonElement?` 兼容字符串/数字/对象并转 `https`；按 `keyword`（回退 `show_name`）合并去重、双空丢弃；`recommend_reason` 的中间点替换为双空格；`icon` 图用 `BiliAsyncImage`（自带 Referer 防盗链）。
+  - 一次网络拉 30 条入内存缓存（TTL 5 分钟，`Mutex` 保护），预览/完整榜单共享；强制刷新绕过缓存，VM 新 Job 取消旧 Job 并 `ensureActive` 防迟到覆盖；开关关闭时 VM `loadSearchHot` 还有 `isAndroidUi` 双保险。
+- 改动/新增文件：
+  - 新增 `shared/src/commonMain/kotlin/dev/bilby/ui/search/SearchHotContent.kt`、`SearchHotPolicy.kt`
+  - 新增 `shared/src/commonTest/kotlin/dev/bilby/data/SearchHotRepositoryTest.kt`
+  - 小改 `api/BiliClient.kt`（`getRootJson`）、`api/dto/SearchDto.kt`（热搜 DTO）、`data/SearchRepository.kt`（`hotSearch`、5 分钟缓存与纯清洗）、`data/SettingsStore.kt`（偏好）、`ui/components/SearchField.kt`（可选尺寸参数）、`ui/search/SearchChatViewModel.kt`、`SearchChatScreen.kt`、`ui/settings/SettingsViewModel.kt`、`SettingsPages.kt`、`ui/BilbyApp.kt`、中英 `strings.xml`（各新增 12 个 key）；本地 `notes/search-hot.md`（gitignored）记录接口实测。
+- 验证（2026-12-26）：
+  - `./gradlew :shared:testAndroidHostTest --tests "dev.bilby.data.SearchHotRepositoryTest" :shared:compileKotlinDesktop :app:assembleDebug -Pbilby.abis=arm64-v8a` → **BUILD SUCCESSFUL**；新增单测 **6/6 通过**（0 failures / 0 errors），桌面端 `compileKotlinDesktop` 通过，新增代码无编译警告，未引入 Kover/Detekt 等工具。
+  - 真机验证留给克喵（需手动到 设置 → 外观 → 热搜榜单 开启）。
+  - debug 产物：`app/build/outputs/apk/debug/app-arm64-v8a-debug.apk`（包名 `dev.bilby.debug`，仅 `arm64-v8a`，未压缩 dex 故体积约 108 MiB，SHA256 `da7d94283205b62a5a7f96b35651b07d890c9c4e92d8fbb80949f89a22ba5fba`）。

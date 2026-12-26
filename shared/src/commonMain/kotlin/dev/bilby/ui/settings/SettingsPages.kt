@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material.icons.automirrored.outlined.AltRoute
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp // 二改新增
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Animation
@@ -211,6 +212,7 @@ import dev.bilby.data.StartTab
 import dev.bilby.data.ThemeMode
 import dev.bilby.ui.AppLanguage
 import dev.bilby.ui.LocalSystemActions
+import dev.bilby.ui.isAndroidUi // 二改新增
 import dev.bilby.ui.theme.dynamicColorSchemes
 import dev.bilby.ui.theme.Dimens
 import dev.bilby.ui.theme.LocalIsDarkTheme
@@ -657,6 +659,7 @@ fun AppearanceSettingsPage(
     onMotionStyleChange: (MotionStyle) -> Unit = {},
     onStartTabChange: (StartTab) -> Unit = {},
     onSearchLandingChange: (Boolean) -> Unit = {},
+    onSearchHotEnabledChange: (Boolean) -> Unit = {}, // 二改新增
     onPredictiveBackChange: (Boolean) -> Unit = {},
     onVideoGridColumnsChange: (Int) -> Unit = {},
     onLanguageChange: (AppLanguage) -> Unit,
@@ -701,6 +704,19 @@ fun AppearanceSettingsPage(
                     checked = appearance.searchLanding,
                     onCheckedChange = onSearchLandingChange,
                 )
+            }
+            // 二改新增：热搜开关仅 Android 显示，默认关闭
+            if (isAndroidUi) {
+                row { position ->
+                    ToggleSettingRow(
+                        position = position,
+                        icon = Icons.AutoMirrored.Outlined.TrendingUp,
+                        title = stringResource(Res.string.settings_search_hot),
+                        subtitle = stringResource(Res.string.settings_search_hot_subtitle),
+                        checked = appearance.searchHotEnabled,
+                        onCheckedChange = onSearchHotEnabledChange,
+                    )
+                }
             }
             if (platformSupportsPredictiveBack) {
                 row { position ->

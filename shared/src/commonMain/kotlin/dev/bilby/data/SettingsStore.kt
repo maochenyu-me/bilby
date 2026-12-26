@@ -303,6 +303,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
             startTab = p[KEY_START_TAB]?.let { name -> StartTab.entries.firstOrNull { it.name == name } }
                 ?: StartTab.Feed,
             searchLanding = p[KEY_SEARCH_LANDING] ?: true,
+            searchHotEnabled = p[KEY_SEARCH_HOT_ENABLED] ?: false, // 二改新增：热搜默认关闭
             predictiveBack = p[KEY_PREDICTIVE_BACK] ?: true,
             videoGridColumns = (p[KEY_VIDEO_GRID_COLUMNS] ?: AppearancePrefs.DEFAULT_VIDEO_GRID_COLUMNS)
                 .coerceIn(AppearancePrefs.MIN_VIDEO_GRID_COLUMNS, AppearancePrefs.MAX_VIDEO_GRID_COLUMNS),
@@ -366,6 +367,11 @@ class SettingsStore(private val store: DataStore<Preferences>) {
 
     suspend fun saveSearchLanding(enabled: Boolean) {
         store.edit { p -> p[KEY_SEARCH_LANDING] = enabled }
+    }
+
+    // 二改新增：Android 搜索热搜开关（默认关闭）
+    suspend fun saveSearchHotEnabled(enabled: Boolean) {
+        store.edit { p -> p[KEY_SEARCH_HOT_ENABLED] = enabled }
     }
 
     suspend fun savePredictiveBack(enabled: Boolean) {
@@ -837,6 +843,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         private val KEY_THEME_PALETTE = stringPreferencesKey("theme_palette")
         private val KEY_START_TAB = stringPreferencesKey("start_tab")
         private val KEY_SEARCH_LANDING = booleanPreferencesKey("search_landing")
+        private val KEY_SEARCH_HOT_ENABLED = booleanPreferencesKey("search_hot_enabled") // 二改新增
         private val KEY_PREDICTIVE_BACK = booleanPreferencesKey("predictive_back")
         private val KEY_VIDEO_GRID_COLUMNS = intPreferencesKey("video_grid_columns")
         private val KEY_MOTION_STYLE = stringPreferencesKey("theme_motion_style")
@@ -1305,6 +1312,7 @@ data class AppearancePrefs(
     val palette: String = DYNAMIC,
     val startTab: StartTab = StartTab.Feed,
     val searchLanding: Boolean = true,
+    val searchHotEnabled: Boolean = false, // 二改新增：仅 Android 生效的热搜总开关
     val predictiveBack: Boolean = true,
     val videoGridColumns: Int = DEFAULT_VIDEO_GRID_COLUMNS,
     val motionStyle: MotionStyle = MotionStyle.defaultFor(),

@@ -551,6 +551,12 @@ class SettingsViewModel(
         persist { settings.saveSearchLanding(enabled) }
     }
 
+    // 二改新增：热搜总开关（仅 Android 设置页展示）
+    fun setSearchHotEnabled(enabled: Boolean) {
+        _state.update { it.copy(appearance = it.appearance.copy(searchHotEnabled = enabled)) }
+        persist { settings.saveSearchHotEnabled(enabled) }
+    }
+
     fun setPredictiveBack(enabled: Boolean) {
         _state.update { it.copy(appearance = it.appearance.copy(predictiveBack = enabled)) }
         persist { settings.savePredictiveBack(enabled) }

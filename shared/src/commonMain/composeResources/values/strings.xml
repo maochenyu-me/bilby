@@ -80,6 +80,17 @@
     <!-- 搜索 -->
     <string name="search_empty">搜索视频、UP 主与专栏</string>
     <string name="search_history_title">最近搜索</string>
+    <!-- 二改新增：Android 热搜 -->
+    <string name="search_hot_title">大家都在搜</string>
+    <string name="search_hot_full_title">bilibili 热搜</string>
+    <string name="search_hot_full_list">完整榜单</string>
+    <string name="search_hot_show">展开热搜</string>
+    <string name="search_hot_hide">收起热搜</string>
+    <string name="search_hot_collapsed">已隐藏热搜</string>
+    <string name="search_hot_live">直播中</string>
+    <string name="search_hot_empty">暂无热搜数据</string>
+    <string name="search_hot_load_failed">热搜加载失败</string>
+    <string name="search_hot_loading">热搜加载中…</string>
     <string name="search_history_manage">管理搜索记录</string>
     <string name="search_history_remove">删除这条搜索记录</string>
     <string name="search_agent_empty">描述想看的内容</string>
@@ -531,6 +542,8 @@
     <string name="settings_theme_dark">深色</string>
     <string name="settings_start_tab">默认启动页</string>
     <string name="settings_search_landing">搜索着陆页</string>
+    <string name="settings_search_hot">热搜榜单</string>
+    <string name="settings_search_hot_subtitle">在搜索着陆页展示大家都在搜与完整热搜榜</string>
     <string name="settings_predictive_back">预测性返回手势</string>
     <string name="settings_predictive_back_subtitle">侧滑返回时实时预览上一页过渡动画</string>
     <string name="settings_video_grid_columns">每行视频数</string>

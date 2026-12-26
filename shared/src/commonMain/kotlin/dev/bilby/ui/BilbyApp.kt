@@ -3146,6 +3146,12 @@ private fun SearchPane(
     val searchLanding by remember(container.settings) {
         container.settings.appearancePrefs.map { it.searchLanding }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = true)
+    // 二改新增：热搜仅 Android 且开关打开时下发到着陆页；关闭时不触发加载
+    val searchHotPref by remember(container.settings) {
+        container.settings.appearancePrefs.map { isAndroidUi && it.searchHotEnabled }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val searchHotEnabled = isAndroidUi && searchHotPref && searchLanding
+    val searchHotState by vm.searchHot.collectAsStateWithLifecycle()
     val activeNormalList = when (state.normal.tab) {
         SearchTab.Video -> state.normal.videos
         SearchTab.User -> state.normal.users
@@ -3166,6 +3172,10 @@ private fun SearchPane(
         onHistoryClear = vm::clearSearchHistory,
         onSuggestionClick = vm::searchSuggestion,
         searchLanding = searchLanding,
+        searchHotEnabled = searchHotEnabled, // 二改新增
+        searchHotState = searchHotState,
+        onSearchHotLoad = { vm.loadSearchHot(forceRefresh = false) },
+        onSearchHotRefresh = { vm.loadSearchHot(forceRefresh = true) },
         onBackToLanding = vm::backToLanding,
         onInputChange = vm::onInputChange,
         onSearch = vm::search,
@@ -3390,6 +3400,7 @@ private fun SettingsPageRoute(
             onMotionStyleChange = vm::setMotionStyle,
             onStartTabChange = vm::setStartTab,
             onSearchLandingChange = vm::setSearchLanding,
+            onSearchHotEnabledChange = vm::setSearchHotEnabled, // 二改新增
             onPredictiveBackChange = vm::setPredictiveBack,
             onVideoGridColumnsChange = vm::setVideoGridColumns,
             onLanguageChange = system::applyLanguage,

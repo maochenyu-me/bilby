@@ -63,6 +63,17 @@
 
     <string name="search_empty">Search videos, creators and articles</string>
     <string name="search_history_title">Recent searches</string>
+    <!-- Fork addition: Android hot search -->
+    <string name="search_hot_title">Popular searches</string>
+    <string name="search_hot_full_title">bilibili Hot Search</string>
+    <string name="search_hot_full_list">Full ranking</string>
+    <string name="search_hot_show">Show trending searches</string>
+    <string name="search_hot_hide">Hide trending searches</string>
+    <string name="search_hot_collapsed">Trending searches hidden</string>
+    <string name="search_hot_live">LIVE</string>
+    <string name="search_hot_empty">No trending searches</string>
+    <string name="search_hot_load_failed">Could not load trending searches</string>
+    <string name="search_hot_loading">Loading trending searches…</string>
     <string name="search_history_manage">Manage search history</string>
     <string name="search_history_remove">Remove this search</string>
     <string name="search_agent_empty">Describe what you want to watch</string>
@@ -448,6 +459,8 @@
     <string name="settings_theme_dark">Dark</string>
     <string name="settings_start_tab">Start page</string>
     <string name="settings_search_landing">Search landing page</string>
+    <string name="settings_search_hot">Hot search ranking</string>
+    <string name="settings_search_hot_subtitle">Show popular searches and the full hot ranking on the search landing page</string>
     <string name="settings_predictive_back">Predictive back gesture</string>
     <string name="settings_predictive_back_subtitle">Preview the previous screen while swiping back</string>
     <string name="settings_video_grid_columns">Videos per row</string>

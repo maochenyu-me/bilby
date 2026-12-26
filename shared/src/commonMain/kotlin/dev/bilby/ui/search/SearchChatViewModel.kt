@@ -12,7 +12,11 @@ import dev.bilby.data.SearchRepository
 import dev.bilby.BiliLog
 import dev.bilby.data.SettingsStore
 import dev.bilby.data.SidePanelId
+import dev.bilby.api.BiliResult
 import dev.bilby.ui.BilbyLink
+import dev.bilby.ui.isAndroidUi
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.navigation3.runtime.NavKey
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -53,8 +57,8 @@ enum class SearchOrder(val apiValue: String, val labelRes: StringResource) {
  *
  * **轮次只留在内存里,落库的只有普通搜索的关键词。** 这里原先写着"DESIGN 2.2 明确不做搜索
  * 历史",那是读错了:2.2 禁的是「相关推荐」和「热搜词」,而 DESIGN 的技术选型表里本来就列着
- * 要存搜索历史。两者不是一回事 —— 热搜词是把别人的热门查询推给你,搜索历史是你自己敲过的字,
- * 前者是推送式入口,后者只是省一次重复输入。
+ * 要存搜索历史。上游默认不放热搜词;二改为 Android 加了默认关闭的可选热搜开关,只有用户在设置里
+ * 显式打开才拉取与展示(见 [loadSearchHot]),桌面端恒不生效。
  *
  * 助理那一路的提问**不记**:它的上下文按 DESIGN 3.3 只含本次意图,把提问攒成一份可点的清单
  * 等于给它做了一份会话历史。
@@ -79,6 +83,35 @@ class SearchChatViewModel(
     fun removeSearchHistory(query: String) = viewModelScope.launch { settings.removeSearchHistory(query) }
 
     fun clearSearchHistory() = viewModelScope.launch { settings.clearSearchHistory() }
+
+    // 二改新增：热搜状态。仅 Android 且设置开关打开后由着陆页触发加载；关闭时保持空状态、零请求。
+    private val _searchHot = MutableStateFlow(SearchHotUiState())
+    val searchHot: StateFlow<SearchHotUiState> = _searchHot.asStateFlow()
+    private var searchHotJob: Job? = null
+
+    fun loadSearchHot(forceRefresh: Boolean = false) {
+        if (!isAndroidUi) return
+        if (!forceRefresh && (_searchHot.value.items.isNotEmpty() || _searchHot.value.loading)) return
+        searchHotJob?.cancel()
+        searchHotJob = viewModelScope.launch {
+            _searchHot.update { it.copy(loading = true, error = false) }
+            when (val result = searchRepository.hotSearch(limit = SearchHotFullCount, forceRefresh = forceRefresh)) {
+                is BiliResult.Ok -> {
+                    coroutineContext.ensureActive()
+                    _searchHot.update { it.copy(items = result.value, loading = false, error = false) }
+                }
+                is BiliResult.ApiError -> {
+                    coroutineContext.ensureActive()
+                    BiliLog.w("热搜加载失败 code=${result.code}")
+                    _searchHot.update { it.copy(loading = false, error = true) }
+                }
+                is BiliResult.Failure -> {
+                    coroutineContext.ensureActive()
+                    _searchHot.update { it.copy(loading = false, error = true) }
+                }
+            }
+        }
+    }
 
     /**
      * 点历史里的一条 = 把它填回输入框并直接搜。

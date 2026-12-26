@@ -9,9 +9,17 @@ import dev.bilby.api.CODE_RISK_CHALLENGE
 import dev.bilby.api.dto.SearchArticleItemDto
 import dev.bilby.api.dto.SearchArticleResultDto
 import dev.bilby.api.dto.SearchChallengeCarrier
+import dev.bilby.api.dto.SearchHotItemDto
+import dev.bilby.api.dto.SearchHotSquareDto
+import dev.bilby.api.dto.SearchHotwordRootDto
 import dev.bilby.api.dto.SearchSuggestDto
 import dev.bilby.api.getOrNull
+import dev.bilby.api.getRootJson
+import dev.bilby.api.pathOnly
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -72,7 +80,10 @@ data class SearchPage<T>(val items: List<T>, val hasMore: Boolean)
  * 搜索快路数据层(DESIGN 2.2:回车直搜,不经 LLM,结果页只有结果)。
  * 接口依据 notes/space-and-search.md 2.2/2.7/2.8 节:`search/type` 需要 WBI 签名。
  */
-class SearchRepository(private val client: BiliClient) {
+class SearchRepository(
+    private val client: BiliClient,
+    private val nowMillis: () -> Long = { System.currentTimeMillis() }, // 二改新增：热搜 TTL 时钟可注入以便单测
+) {
 
     /**
      * @param pubTime 发布时间窗,秒级时间戳的闭区间;null 不限。
@@ -250,11 +261,145 @@ class SearchRepository(private val client: BiliClient) {
         videoCount = videos,
     )
 
+    // 二改新增：热搜（默认关闭，仅 Android 调用）。主路 WBI square，兜底根节点 hotword。实测见 notes/search-hot.md。
+    @Volatile
+    private var hotCache: Pair<Long, List<SearchHotItem>>? = null
+    private val hotCacheMutex = Mutex()
+
+    suspend fun hotSearch(limit: Int = 10, forceRefresh: Boolean = false): BiliResult<List<SearchHotItem>> {
+        val requested = limit.coerceAtLeast(1)
+        hotCache?.let { (at, cached) ->
+            if (!forceRefresh && nowMillis() - at < HOT_CACHE_TTL_MS) {
+                return BiliResult.Ok(cached.take(requested))
+            }
+        }
+        return hotCacheMutex.withLock {
+            hotCache?.let { (at, cached) ->
+                if (!forceRefresh && nowMillis() - at < HOT_CACHE_TTL_MS) {
+                    return@withLock BiliResult.Ok(cached.take(requested))
+                }
+            }
+            val primary = fetchSquareHot()
+            val resolved = if (primary is BiliResult.Ok && primary.value.isNotEmpty()) {
+                primary
+            } else {
+                fetchLegacyHot()
+            }
+            if (resolved is BiliResult.Ok && resolved.value.isNotEmpty()) {
+                hotCache = nowMillis() to resolved.value
+            }
+            resolved.map { it.take(requested) }
+        }
+    }
+
+    private suspend fun fetchSquareHot(): BiliResult<List<SearchHotItem>> {
+        val result = client.getData<SearchHotSquareDto>(
+            HOT_SQUARE_URL,
+            params = mapOf("limit" to HOT_FETCH_LIMIT.toString()),
+            signed = true,
+            referer = HOT_SEARCH_REFERER,
+        )
+        return when (result) {
+            is BiliResult.Ok -> {
+                val dto = result.value
+                if (dto.vVoucher != null) {
+                    BiliLog.w("热搜 square 触发风控验证")
+                    BiliResult.ApiError(CODE_RISK_CHALLENGE, "v_voucher")
+                } else {
+                    val trending = dto.trending
+                    BiliResult.Ok(buildSearchHotItems(trending?.topList.orEmpty(), trending?.list.orEmpty(), HOT_FETCH_LIMIT))
+                }
+            }
+            is BiliResult.ApiError -> result
+            is BiliResult.Failure -> result
+        }
+    }
+
+    private suspend fun fetchLegacyHot(): BiliResult<List<SearchHotItem>> =
+        when (val result = client.getRootJson<SearchHotwordRootDto>(
+            HOTWORD_FALLBACK_URL,
+            params = mapOf("limit" to HOT_FETCH_LIMIT.toString()),
+            referer = "https://www.bilibili.com/",
+        )) {
+            is BiliResult.Ok -> {
+                val dto = result.value
+                if (dto.code != 0) {
+                    BiliLog.w("GET ${HOTWORD_FALLBACK_URL.pathOnly()} 失败 code=${dto.code} msg=${dto.message}")
+                    BiliResult.ApiError(dto.code, dto.message)
+                } else {
+                    BiliResult.Ok(buildSearchHotItems(dto.topList, dto.list, HOT_FETCH_LIMIT))
+                }
+            }
+            is BiliResult.ApiError -> result
+            is BiliResult.Failure -> result
+        }
+
     private companion object {
         const val SEARCH_URL = "${BiliConstants.WEB_HOST}/x/web-interface/wbi/search/type"
         const val SUGGEST_URL = "${BiliConstants.WEB_HOST}/x/web-interface/suggest"
         const val PAGE_SIZE = 20
+        // 二改新增：热搜一次拉 30 条进内存缓存，着陆页取前 10、完整榜单取前 30，5 分钟内共享
+        const val HOT_FETCH_LIMIT = 30
+        const val HOT_CACHE_TTL_MS = 5 * 60 * 1000L
+        const val HOT_SQUARE_URL = "${BiliConstants.WEB_HOST}/x/web-interface/wbi/search/square"
+        const val HOTWORD_FALLBACK_URL = "https://s.search.bilibili.com/main/hotword"
+        const val HOT_SEARCH_REFERER = "https://search.bilibili.com/"
     }
+}
+
+// 二改新增：热搜条目模型与纯清洗函数
+data class SearchHotItem(
+    val keyword: String,
+    val displayName: String,
+    val iconUrl: String = "",
+    val isLive: Boolean = false,
+    val recommendReason: String = "",
+    val isTop: Boolean = false,
+)
+
+internal fun buildSearchHotItems(
+    topList: List<SearchHotItemDto>,
+    list: List<SearchHotItemDto>,
+    limit: Int,
+): List<SearchHotItem> {
+    if (limit <= 0) return emptyList()
+    val seen = mutableSetOf<String>()
+    val out = mutableListOf<SearchHotItem>()
+    val groups = listOf(true to topList, false to list)
+    for ((isTopGroup, group) in groups) {
+        for (dto in group) {
+            val showName = dto.showName.trim()
+            val keyword = dto.keyword.trim().ifEmpty { showName }
+            if (keyword.isEmpty() || !seen.add(keyword)) continue
+            out += SearchHotItem(
+                keyword = keyword,
+                displayName = showName.ifEmpty { keyword },
+                iconUrl = extractHotIconUrl(dto.icon),
+                isLive = dto.showLiveIcon,
+                // AGENTS 禁中间点间隔号：推荐理由是元信息，统一换成双空格
+                recommendReason = dto.recommendReason.replace(Regex("[·•・]"), "  ").trim(),
+                isTop = isTopGroup,
+            )
+            if (out.size >= limit) return out
+        }
+    }
+    return out
+}
+
+private val HotIconObjectKeys = listOf("url", "src", "img_url", "image", "day", "light")
+
+private fun extractHotIconUrl(element: JsonElement?): String {
+    val candidate = when (element) {
+        is JsonPrimitive -> element.contentOrNull.orEmpty()
+        is JsonObject -> HotIconObjectKeys.firstNotNullOfOrNull { key ->
+            ((element[key] as? JsonPrimitive)?.contentOrNull)?.trim()?.takeIf { it.isNotBlank() }
+        }.orEmpty()
+        else -> ""
+    }.trim()
+    val isHttpUrl = candidate.startsWith("https://", ignoreCase = true) ||
+        candidate.startsWith("http://", ignoreCase = true) ||
+        candidate.startsWith("//")
+    return if (isHttpUrl) candidate.toHttpsUrl() else ""
 }
 
 private val EmTag = Regex("</?em[^>]*>")

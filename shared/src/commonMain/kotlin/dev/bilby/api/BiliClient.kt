@@ -462,6 +462,17 @@ suspend inline fun <reified T> BiliClient.getAppData(
         onFailure = { transportFailure("GET ${url.pathOnly()}", it) },
     )
 
+// 二改新增：业务字段直接在 JSON 根节点、没有 `data` 信封的读接口（如热搜兜底 s.search.bilibili.com/main/hotword）。
+suspend inline fun <reified T> BiliClient.getRootJson(
+    url: String,
+    params: Map<String, String> = emptyMap(),
+    referer: String? = null,
+): BiliResult<T> = runCatching { rawGet(url, params, signed = false, referer = referer).body<T>() }
+    .fold(
+        onSuccess = { BiliResult.Ok(it) },
+        onFailure = { transportFailure("GET ${url.pathOnly()}", it) },
+    )
+
 /** 无 `{code, message, data}` 信封的 CDN JSON 接口(见 [BiliClient.cdnGet])。 */
 suspend inline fun <reified T> BiliClient.getCdnJson(
     url: String,
