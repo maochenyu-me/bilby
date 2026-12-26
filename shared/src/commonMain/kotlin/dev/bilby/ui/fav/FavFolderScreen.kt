@@ -371,6 +371,7 @@ fun FavFolderScreen(
     onRefresh: () -> Unit = {},
     selectedIds: Set<Long>? = null,
     onToggleSelection: (FavVideo) -> Unit = {},
+    selectionEnabled: Boolean = true, // 二改新增：合集等只读场景禁用长按多选
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -516,7 +517,7 @@ fun FavFolderScreen(
                         } else if (isAndroidUi) {
                             // 仅 Android:长按条目进入选择并勾中它(照 HistoryScreen)。桌面端不提供入口,
                             // 保持原长按/右键菜单。
-                            val enterSelection: (() -> Unit)? = if (item.playable) {
+                            val enterSelection: (() -> Unit)? = if (selectionEnabled && item.playable) {
                                 {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onToggleSelection(item)

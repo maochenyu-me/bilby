@@ -91,6 +91,7 @@ fun FavFolderTopBar(
     onDelete: (FavFolderDetail) -> Unit,
     onBack: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior? = null,
+    canCreate: Boolean = true, // 二改新增：合集等只读场景关闭新建收藏夹入口
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchFocusNonce by remember { mutableIntStateOf(0) }
@@ -136,7 +137,7 @@ fun FavFolderTopBar(
         val cleanLabel = stringResource(Res.string.fav_clean_invalid)
         val deleteLabel = stringResource(Res.string.fav_folder_delete_title)
         // 新建入口只在 Android 提供；桌面端保持原有操作栏（AGENTS：共享改动不得改变桌面端行为）。
-        val androidCreate = isAndroidUi
+        val androidCreate = isAndroidUi && canCreate // 二改新增：&& canCreate
         val deletable = folder != null && !folder.isDefault
         val actionOffset = if (androidCreate) 1 else 0
         val totalOverflow = 2 + actionOffset + if (deletable) 1 else 0
