@@ -391,6 +391,9 @@
     <string name="queue_edit">Edit</string>
     <string name="queue_draft_summary">Custom queue  %1$d</string>
     <string name="queue_draft_play">Play</string>
+    <!-- 二改新增：进入视频页自动播放开关 -->
+    <string name="settings_auto_play">Autoplay on open</string>
+    <string name="settings_auto_play_subtitle">When off, opening a video does not start playback until you tap play</string>
     <string name="settings_end_mode">When an item finishes</string>
     <string name="settings_end_mode_subtitle">What happens automatically at the end; switching by hand is unaffected</string>
     <string name="sleep_timer_off">Sleep timer</string>

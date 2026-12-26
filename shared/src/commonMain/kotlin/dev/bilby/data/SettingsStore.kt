@@ -65,6 +65,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         PlaybackPrefs(
             endMode = PlayEndMode.fromPrefs(p[KEY_END_MODE], p[KEY_AUTO_NEXT]),
             order = QueueOrder.fromPrefs(p[KEY_QUEUE_ORDER], p[KEY_SHUFFLED]),
+            autoPlay = p[KEY_AUTO_PLAY] ?: true, // 二改新增：进入视频自动播放，默认开
         )
     }
 
@@ -74,6 +75,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
             p[KEY_AUTO_NEXT] = value.autoNext
             p[KEY_QUEUE_ORDER] = value.order.key
             p[KEY_SHUFFLED] = value.shuffled
+            p[KEY_AUTO_PLAY] = value.autoPlay // 二改新增
         }
     }
 
@@ -841,6 +843,7 @@ class SettingsStore(private val store: DataStore<Preferences>) {
         private val KEY_END_MODE = stringPreferencesKey("playback_end_mode")
         private val KEY_QUEUE_ORDER = stringPreferencesKey("playback_queue_order")
         private val KEY_SHUFFLED = booleanPreferencesKey("playback_shuffled")
+        private val KEY_AUTO_PLAY = booleanPreferencesKey("playback_auto_play") // 二改新增
         private val KEY_DESKTOP_VOLUME = floatPreferencesKey("desktop_volume")
         private val KEY_DESKTOP_MUTED = booleanPreferencesKey("desktop_muted")
         private val KEY_AUDIO_NORMALIZATION = stringPreferencesKey("player_audio_normalization")
@@ -1101,6 +1104,8 @@ enum class QueueOrder(val key: String) {
 data class PlaybackPrefs(
     val endMode: PlayEndMode = PlayEndMode.Continue,
     val order: QueueOrder = QueueOrder.Forward,
+    /** 二改新增：点进视频页（含直播）是否自动起播，默认开，即原有行为。 */
+    val autoPlay: Boolean = true,
 ) {
     val autoNext: Boolean get() = endMode == PlayEndMode.Continue
     val shuffled: Boolean get() = order == QueueOrder.Shuffle

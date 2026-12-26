@@ -1,7 +1,10 @@
 ﻿param(
     [ValidateSet('debug', 'release')]
     [string]$BuildType,
-    [string]$Version
+    [string]$Version,
+    # 二改新增：默认只构建 arm64-v8a 单包；all = 全架构（三 ABI 拆包 + universal）
+    [ValidateSet('arm64-v8a', 'all')]
+    [string]$Abi = 'arm64-v8a'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +38,7 @@ if ($BuildType -eq 'debug') {
     $gradleArgs += ':app:assembleDebug'
     $apkDir = Join-Path $repoRoot 'app\build\outputs\apk\debug'
 } else {
+    # 二改新增：若需要全架构传 -Abi all；下面统一追加 -Pbilby.abis
     $signingFile = Join-Path $repoRoot 'gradle-local.properties'
     if (-not (Test-Path -LiteralPath $signingFile)) {
         throw '缺少 gradle-local.properties：正式包需要本机签名配置，否则会回落到 debug 密钥。请先配置该文件。'
@@ -46,9 +50,11 @@ if ($BuildType -eq 'debug') {
     if ($Version) { $gradleArgs += "-PbilbyVersion=$Version" }
     $apkDir = Join-Path $repoRoot 'app\build\outputs\apk\release'
 }
+$gradleArgs += "-Pbilby.abis=$Abi" # 二改新增：默认 arm64-v8a，all 为全架构
 
 Write-Host ''
 Write-Host "构建类型: $BuildType"
+Write-Host "目标架构: $Abi"
 if ($Version) { Write-Host "版本号: $Version" }
 Write-Host ("执行: gradlew.bat " + ($gradleArgs -join ' '))
 

@@ -17,6 +17,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 
+// 二改新增：本 fork（maochenyu-me/bilby）的 Release 来源，不再查上游 NihilDigit/bilby
+private val FORK_RELEASE_SOURCES = listOf("https://api.github.com/repos/maochenyu-me/bilby/releases/latest")
+
 /** [apk] 已按本机 ABI 选好。 */
 data class AndroidUpdate(
     override val version: String,
@@ -42,7 +45,12 @@ data class AndroidUpdate(
  * 只检查、不安装,界面改为打开 Release 页面;开屏也不查。
  */
 class AndroidAppUpdater(private val context: Context) : GithubUpdateService<AndroidUpdate>(
-    releases = GithubReleaseClient(HttpClient(OkHttp), userAgent = "Bilby/${AppBuild.versionName}"),
+    // 二改新增：fork 只检查本仓库 Release，不再跟随上游 NihilDigit/bilby
+    releases = GithubReleaseClient(
+        HttpClient(OkHttp),
+        userAgent = "Bilby/${AppBuild.versionName}",
+        latestReleaseUrls = FORK_RELEASE_SOURCES,
+    ),
     currentVersion = AppBuild.versionName,
     checksOnStartup = !AppBuild.debug,
 ) {
@@ -138,8 +146,12 @@ class AndroidAppUpdater(private val context: Context) : GithubUpdateService<Andr
         status = UpdateStatus.Failed(reason, update)
     }
 
+    // 二改新增：优先匹配 fork 发布的 bilby-fork-<版本>-<abi>.apk，再回退上游命名
     private fun pickApk(release: LatestRelease): ReleaseAsset? =
-        Build.SUPPORTED_ABIS.firstNotNullOfOrNull { release.asset("bilby-${release.version}-$it.apk") }
+        Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
+            release.asset("bilby-fork-${release.version}-$abi.apk") ?: release.asset("bilby-${release.version}-$abi.apk")
+        }
+            ?: release.asset("bilby-fork-${release.version}-universal.apk")
             ?: release.asset("bilby-${release.version}-universal.apk")
 
     private companion object {

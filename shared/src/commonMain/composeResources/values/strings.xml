@@ -471,6 +471,9 @@
     <string name="queue_edit">编辑</string>
     <string name="queue_draft_summary">自定义队列  %1$d 条</string>
     <string name="queue_draft_play">播放</string>
+    <!-- 二改新增：进入视频页自动播放开关 -->
+    <string name="settings_auto_play">进入视频自动播放</string>
+    <string name="settings_auto_play_subtitle">关闭后点进视频页不会自动起播，点击播放键才开始</string>
     <string name="settings_end_mode">完播行为</string>
     <string name="settings_end_mode_subtitle">一条播完后的处理。手动切换上一条、下一条不受影响</string>
     <string name="sleep_timer_off">定时关闭</string>

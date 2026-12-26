@@ -330,6 +330,8 @@ class AudioPlaybackService : MediaSessionService() {
     private var defaultQueueOrder = QueueOrder.Forward
     private var playbackPrefsLoaded = false
     private var frameOrderTouched = false
+    /** 二改新增：进入视频/直播是否自动起播，镜像 [dev.bilby.data.PlaybackPrefs.autoPlay]。 */
+    private var autoPlayOnOpen = true
 
     override fun onCreate() {
         super.onCreate()
@@ -406,6 +408,7 @@ class AudioPlaybackService : MediaSessionService() {
                 playbackPrefsLoaded = true
                 endMode = it.endMode
                 defaultQueueOrder = it.order
+                autoPlayOnOpen = it.autoPlay // 二改新增
                 if (firstLoad && liveFrame != null && !frameOrderTouched) {
                     applyQueueOrder(it.order)
                 }
@@ -594,6 +597,7 @@ class AudioPlaybackService : MediaSessionService() {
                 )
             ),
             startIndex = 0,
+            playWhenReady = autoPlayOnOpen, // 二改新增：跟随自动播放开关
         )
         applyQueueOrder(QueueOrder.Forward)
     }
@@ -782,13 +786,16 @@ class AudioPlaybackService : MediaSessionService() {
                 fallbackStartPositionMillis = fallbackStartMillis,
                 loadNonce = nextLoadNonce(),
             )
-        val kept = replaceQueue(listOf(temporary), 0, playWhenReady = true)
+        // 二改新增：关闭自动播放时只装载不起播；同一条正在播时不把它掐停。
+        val samePlaying = player.playWhenReady && player.currentMediaItem?.mediaId == bvid
+        val startPlaying = samePlaying || autoPlayOnOpen
+        val kept = replaceQueue(listOf(temporary), 0, playWhenReady = startPlaying)
         applyQueueOrder(defaultQueueOrder)
         openChain?.mark("tempQueue")
         liveFrame = frame
         if (kept) {
             if (requestedCid != 0L && requestedCid != loadedCid) {
-                playPart(requestedCid, fallbackStartMillis ?: 0L)
+                playPart(requestedCid, fallbackStartMillis ?: 0L, playWhenReady = startPlaying) // 二改新增：透传自动播放偏好
             } else if (fallbackStartMillis != null && player.currentPosition < 1_000L) {
                 player.seekTo(fallbackStartMillis)
             }
@@ -2164,10 +2171,10 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     /** 换分 P。**分 P 是这条视频内部的结构,不是队列里的另一条**(CLAUDE.md),所以不动队列位置。 */
-    private fun playPart(cid: Long, positionMillis: Long = 0) {
+    private fun playPart(cid: Long, positionMillis: Long = 0, playWhenReady: Boolean = true) { // 二改新增：可选是否起播
         failedAttempts = 0
         lastError = null
-        reloadCurrent { item, nonce ->
+        reloadCurrent(playWhenReady = playWhenReady) { item, nonce ->
             item.withLoadParams(
                 nonce,
                 requestedCid = cid,

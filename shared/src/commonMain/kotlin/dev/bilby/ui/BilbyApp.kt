@@ -3378,6 +3378,7 @@ private fun SettingsPageRoute(
             onMeteredQualityChange = { vm.setDefaultQuality(it, metered = true) },
             onCodecChange = vm::setCodec,
             onEndModeChange = vm::setEndMode,
+            onAutoPlayChange = vm::setAutoPlay, // 二改新增
             onPbpOutroCompletionChange = vm::setPbpOutroCompletion,
             onWifiAudioChange = { vm.setDefaultAudio(it, metered = false) },
             onMeteredAudioChange = { vm.setDefaultAudio(it, metered = true) },

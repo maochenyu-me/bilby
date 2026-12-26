@@ -48,9 +48,19 @@ plugins {
 val isReleaseTaskRequested = gradle.startParameter.taskNames.any {
     it.contains("Release", ignoreCase = true)
 }
+// 二改新增：默认只构建 arm64-v8a 单包；传 -Pbilby.abis=all 恢复全架构（三 ABI 拆包 + universal）。
+val allKnownAbis = listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+val abiSelection = providers.gradleProperty("bilby.abis").getOrElse("arm64-v8a").trim()
+val buildAllAbis = abiSelection.equals("all", ignoreCase = true)
+val abiInclude = if (buildAllAbis) {
+    allKnownAbis
+} else {
+    abiSelection.split(',').map { it.trim() }.filter { it in allKnownAbis }.ifEmpty { listOf("arm64-v8a") }
+}
 val enableAbiSplits = providers.gradleProperty("bilby.enableAbiSplits")
     .map { it.toBoolean() }
-    .orElse(isReleaseTaskRequested)
+    // 二改新增：只出 arm64-v8a 时 Debug 也拆包（原逻辑仅 Release 拆）；all 时保持原样（Debug 不拆出通用包）。
+    .orElse(if (buildAllAbis) isReleaseTaskRequested else true)
 val ciKeystorePath = providers.environmentVariable("BILBY_KEYSTORE")
 val ciKeystorePassword = providers.environmentVariable("BILBY_KEYSTORE_PASSWORD")
 val ciKeyAlias = providers.environmentVariable("BILBY_KEY_ALIAS")
@@ -82,8 +92,8 @@ android {
         abi {
             isEnable = enableAbiSplits.get()
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86_64")
-            isUniversalApk = true
+            include(*abiInclude.toTypedArray()) // 二改新增：由 bilby.abis 决定（默认仅 arm64-v8a）
+            isUniversalApk = buildAllAbis // 二改新增：仅 all 时附带 universal 包
         }
     }
 

@@ -5,6 +5,7 @@
 #   build_type = debug   构建调试包，产物作为 workflow artifact 上传
 #   build_type = release 构建正式包（需仓库 Secrets 配好 BILBY_KEYSTORE_BASE64 等），
 #                        输入 version 后打 tag `app-v<version>` 并直接公开发布 Release
+#   abi = arm64-v8a（默认）只出单个 arm64-v8a 包；abi = all 出全架构（三 ABI 拆包 + universal）
 #
 # 需要的仓库 Secrets（沿用上游命名）：
 #   BILBY_KEYSTORE_BASE64 / BILBY_KEYSTORE_PASSWORD / BILBY_KEY_ALIAS / BILBY_KEY_PASSWORD
@@ -26,6 +27,14 @@ on:
         type: string
         required: false
         default: ''
+      abi:
+        description: '目标 CPU 架构（默认只构建 arm64-v8a；all = 全架构：三 ABI 拆包 + universal）'
+        type: choice
+        required: true
+        default: arm64-v8a
+        options:
+          - arm64-v8a
+          - all
 
 permissions:
   contents: read
@@ -54,7 +63,7 @@ jobs:
       # ---------- debug ----------
       - name: Build debug APK
         if: inputs.build_type == 'debug'
-        run: ./gradlew :app:assembleDebug --console=plain
+        run: ./gradlew :app:assembleDebug "-Pbilby.abis=${{ inputs.abi }}" --console=plain
 
       - name: Collect debug APK
         if: inputs.build_type == 'debug'
@@ -107,7 +116,7 @@ jobs:
           BILBY_KEYSTORE_PASSWORD: ${{ secrets.BILBY_KEYSTORE_PASSWORD }}
           BILBY_KEY_ALIAS: ${{ secrets.BILBY_KEY_ALIAS }}
           BILBY_KEY_PASSWORD: ${{ secrets.BILBY_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease "-PbilbyVersion=$VERSION" --console=plain
+        run: ./gradlew :app:assembleRelease "-PbilbyVersion=$VERSION" "-Pbilby.abis=${{ inputs.abi }}" --console=plain
 
       # 装错架构会装不上，所以文件名必须一眼看出是哪个变体。
       - name: Collect release artifacts
@@ -145,8 +154,8 @@ jobs:
 
             | 附件 | 说明 |
             |---|---|
-            | `universal.apk` | Android 通用安装包 |
-            | `arm64-v8a.apk` 等 | 按 CPU 架构拆分的 Android 安装包，体积较小 |
+            | `bilby-fork-<版本>-arm64-v8a.apk` | Android arm64-v8a 安装包（工作流 `abi` 默认选项，只构建这一种） |
+            | 其它变体 | 仅当 `abi` 选择 `all` 时附带：`universal`、`armeabi-v7a`、`x86_64` |
 
             ## 校验
 

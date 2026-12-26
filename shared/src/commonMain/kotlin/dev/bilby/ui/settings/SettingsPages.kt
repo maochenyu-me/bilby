@@ -60,6 +60,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.PlayCircleOutline // 二改新增
 import androidx.compose.material.icons.outlined.Preview
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Restore
@@ -319,6 +320,7 @@ fun PlaybackSettingsPage(
     onMeteredQualityChange: (Int) -> Unit,
     onCodecChange: (CodecPreference) -> Unit,
     onEndModeChange: (PlayEndMode) -> Unit,
+    onAutoPlayChange: (Boolean) -> Unit = {}, // 二改新增
     onPbpOutroCompletionChange: (Boolean) -> Unit = {},
     onWifiAudioChange: (Int) -> Unit,
     onMeteredAudioChange: (Int) -> Unit,
@@ -352,6 +354,17 @@ fun PlaybackSettingsPage(
         fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
     SettingsSubPage(stringResource(Res.string.settings_section_playback), onBack, state.loaded) {
         SettingsGroup(title = stringResource(Res.string.settings_group_playback)) {
+            // 二改新增：进入视频页是否自动起播，放在「播放」组首行
+            row { position ->
+                ToggleSettingRow(
+                    position = position,
+                    icon = Icons.Outlined.PlayCircleOutline,
+                    title = stringResource(Res.string.settings_auto_play),
+                    subtitle = stringResource(Res.string.settings_auto_play_subtitle),
+                    checked = state.autoPlay,
+                    onCheckedChange = onAutoPlayChange,
+                )
+            }
             row { position ->
                 ChoiceRow(
                     position = position,

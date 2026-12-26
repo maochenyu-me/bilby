@@ -7,6 +7,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode // 二改新增
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
@@ -115,10 +116,13 @@ class GithubReleaseClient(
             header("Accept", "application/vnd.github+json")
             header("User-Agent", userAgent)
         }
+        // 二改新增：仓库尚无 Release 视为没有新版本，不当作检查失败
+        if (response.status == HttpStatusCode.NotFound) return null
         check(response.status.isSuccess()) { "HTTP ${response.status.value} ($url)" }
         val release = json.decodeFromString(ReleaseDto.serializer(), response.bodyAsText())
         if (release.draft || release.prerelease) return null
-        val version = release.tagName.removePrefix("v")
+        // 二改新增：兼容 fork 发布用的 app-v<ver> 标签
+        val version = release.tagName.removePrefix("app-v").removePrefix("v")
         check(version.isNotEmpty()) { "Release payload has empty tag_name" }
         return LatestRelease(
             version = version,

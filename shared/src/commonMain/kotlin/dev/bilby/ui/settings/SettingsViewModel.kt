@@ -83,6 +83,8 @@ data class SettingsUiState(
     val navigationPrefs: NavigationPrefs = NavigationPrefs.Default,
     /** 一条内容播完后的行为。见 [dev.bilby.data.PlaybackPrefs.endMode]。 */
     val endMode: PlayEndMode = PlayEndMode.Continue,
+    /** 二改新增：进入视频页（含直播）是否自动起播。见 [dev.bilby.data.PlaybackPrefs.autoPlay]。 */
+    val autoPlay: Boolean = true,
     /** 见 [dev.bilby.data.PlayerPrefs.pbpOutroCompletion]。 */
     val pbpOutroCompletion: Boolean = true,
     /** 排除的 UP 主,名字已经带上。为空时那一行不显示 —— 没排除过的人不需要看见这个概念。 */
@@ -286,7 +288,9 @@ class SettingsViewModel(
             settings.sponsorBlockPrefs.collect { prefs -> _state.update { it.copy(sponsorBlock = prefs) } }
         }
         viewModelScope.launch {
-            settings.playbackPrefs.collect { prefs -> _state.update { it.copy(endMode = prefs.endMode) } }
+            settings.playbackPrefs.collect { prefs ->
+                _state.update { it.copy(endMode = prefs.endMode, autoPlay = prefs.autoPlay) } // 二改新增
+            }
         }
         viewModelScope.launch {
             settings.appearancePrefs.collect { prefs -> _state.update { it.copy(appearance = prefs) } }
@@ -420,6 +424,15 @@ class SettingsViewModel(
         persist {
             val prefs = settings.playbackPrefs.first()
             settings.savePlaybackPrefs(prefs.copy(endMode = value))
+        }
+    }
+
+    /** 二改新增：切换自动播放。先读再写，避免覆盖播放页改过的完播行为/队列顺序。 */
+    fun setAutoPlay(value: Boolean) {
+        _state.update { it.copy(autoPlay = value) }
+        persist {
+            val prefs = settings.playbackPrefs.first()
+            settings.savePlaybackPrefs(prefs.copy(autoPlay = value))
         }
     }
 
