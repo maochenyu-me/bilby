@@ -191,6 +191,10 @@ import dev.bilby.ui.player.labelRes
 import dev.bilby.formatDurationSeconds
 import dev.bilby.agent.AgentTurnState
 import dev.bilby.data.FavFolder
+import dev.bilby.ui.fav.FavFolderEditorActions
+import dev.bilby.ui.fav.FavFolderEditorBody
+import dev.bilby.ui.fav.FavFolderEditorState
+import dev.bilby.ui.isAndroidUi
 import dev.bilby.data.FollowState
 import dev.bilby.data.MemberCard
 import dev.bilby.data.PlayEndMode
@@ -396,6 +400,10 @@ fun VideoTabs(
     onCoinDialogClosed: () -> Unit,
     onOpenFavPicker: () -> Unit,
     onFavConfirm: (addIds: List<Long>, delIds: List<Long>) -> Unit,
+    /** 播放页「收藏到」面板里的新建收藏夹（仅 Android 展示入口，桌面端忽略）。 */
+    favFolderEditor: FavFolderEditorState?,
+    favFolderEditorActions: FavFolderEditorActions,
+    onCreateFavFolder: () -> Unit,
     /** 评论正文里引的那条链接。站内解析归导航层,见 MainActivity 的 openLink。 */
     onOpenLink: (String) -> Unit,
     /** 点了简介里的时间戳。null 表示此刻跳不了,时间戳会画成普通文字。 */
@@ -619,6 +627,9 @@ fun VideoTabs(
                     onCoinDialogClosed = onCoinDialogClosed,
                     onOpenFavPicker = onOpenFavPicker,
                     onFavConfirm = onFavConfirm,
+                    favFolderEditor = favFolderEditor,
+                    favFolderEditorActions = favFolderEditorActions,
+                    onCreateFavFolder = onCreateFavFolder,
                     onOpenLink = onOpenLink,
                     onSeek = onSeek,
                 )
@@ -1059,6 +1070,9 @@ private fun IntroTab(
     onCoinDialogClosed: () -> Unit,
     onOpenFavPicker: () -> Unit,
     onFavConfirm: (addIds: List<Long>, delIds: List<Long>) -> Unit,
+    favFolderEditor: FavFolderEditorState?,
+    favFolderEditorActions: FavFolderEditorActions,
+    onCreateFavFolder: () -> Unit,
     onOpenLink: (String) -> Unit,
     /** 简介里的时间点点下去跳到哪。null 表示此刻跳不了,时间点画成普通文字。 */
     onSeek: ((Long) -> Unit)?,
@@ -1142,6 +1156,9 @@ private fun IntroTab(
                     onCoinDialogClosed = onCoinDialogClosed,
                     onOpenFavPicker = onOpenFavPicker,
                     onFavConfirm = onFavConfirm,
+                    favFolderEditor = favFolderEditor,
+                    favFolderEditorActions = favFolderEditorActions,
+                    onCreateFavFolder = onCreateFavFolder,
                     onListen = onListen,
                 )
             }
@@ -2010,6 +2027,9 @@ private fun ActionButtonsRow(
     onCoinDialogClosed: () -> Unit,
     onOpenFavPicker: () -> Unit,
     onFavConfirm: (addIds: List<Long>, delIds: List<Long>) -> Unit,
+    favFolderEditor: FavFolderEditorState?,
+    favFolderEditorActions: FavFolderEditorActions,
+    onCreateFavFolder: () -> Unit,
     onToggleToView: () -> Unit,
     onListen: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2205,6 +2225,9 @@ private fun ActionButtonsRow(
     if (awaitingFavFolders && favFolders.isNotEmpty()) {
         FavPickerSheet(
             favFolders = favFolders,
+            editor = favFolderEditor,
+            editorActions = favFolderEditorActions,
+            onStartCreate = onCreateFavFolder,
             onDismiss = { awaitingFavFolders = false },
             onConfirm = { addIds, delIds ->
                 awaitingFavFolders = false
@@ -2605,54 +2628,93 @@ private fun ToggleRow(checked: Boolean, onToggle: (Boolean) -> Unit, label: Stri
 /**
  * 收藏夹多选面板。走统一 [PaneSheet](`skipPartiallyExpanded = true`):宽屏两栏播放页内嵌进右栏,
  * 不给左侧画面打遮罩;确认时只算增量(新勾选的 add,取消勾选的 del)。
+ *
+ * 仅 Android 在标题行给「新建收藏夹」：点下去在**同一块面板**里切成新建表单（同一时刻只能有
+ * 一块 PaneSheet，不能再叠一个），取消/保存后回到列表；面板里的勾选保留，新建成功的夹子
+ * 默认不勾选，要收当前视频由用户自己勾选再保存。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FavPickerSheet(
     favFolders: List<FavFolder>,
+    editor: FavFolderEditorState?,
+    editorActions: FavFolderEditorActions,
+    onStartCreate: () -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (addIds: List<Long>, delIds: List<Long>) -> Unit,
 ) {
-    val selected = remember(favFolders) {
+    // 不拿 favFolders 当 remember 的 key：新建后列表重取会换一份 favFolders，
+    // 那样会把用户已经勾好、还没保存的选择重置回去。新出现的夹子单独补进已选项。
+    val selected = remember {
         mutableStateMapOf<Long, Boolean>().apply { favFolders.forEach { put(it.id, it.containsThis) } }
     }
+    LaunchedEffect(favFolders) {
+        favFolders.forEach { folder -> if (folder.id !in selected) selected[folder.id] = folder.containsThis }
+    }
+    val creating = editor != null
 
     PaneSheet(
-        onDismissRequest = onDismiss,
-        title = stringResource(Res.string.fav_dialog_title),
+        onDismissRequest = { if (creating) editorActions.onDismiss() else onDismiss() },
+        title = stringResource(if (creating) Res.string.fav_folder_create else Res.string.fav_dialog_title),
         skipPartiallyExpanded = true,
+        headerTrailing = if (isAndroidUi && !creating) {
+            {
+                TextButton(onClick = onStartCreate) {
+                    Text(stringResource(Res.string.fav_folder_create))
+                }
+            }
+        } else {
+            null
+        },
         footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.Tight, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(Res.string.action_cancel))
-                }
-                Button(
-                    onClick = {
-                        val addIds = favFolders.filter { selected[it.id] == true && !it.containsThis }.map { it.id }
-                        val delIds = favFolders.filter { selected[it.id] == false && it.containsThis }.map { it.id }
-                        onConfirm(addIds, delIds)
-                    },
-                ) {
-                    Text(stringResource(Res.string.action_save))
+                if (editor != null) {
+                    TextButton(onClick = editorActions.onDismiss) {
+                        Text(stringResource(Res.string.action_cancel))
+                    }
+                    Button(onClick = editorActions.onSave, enabled = editor.canSave) {
+                        Text(stringResource(Res.string.action_save))
+                    }
+                } else {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(Res.string.action_cancel))
+                    }
+                    Button(
+                        onClick = {
+                            val addIds = favFolders.filter { selected[it.id] == true && !it.containsThis }.map { it.id }
+                            val delIds = favFolders.filter { selected[it.id] == false && it.containsThis }.map { it.id }
+                            onConfirm(addIds, delIds)
+                        },
+                    ) {
+                        Text(stringResource(Res.string.action_save))
+                    }
                 }
             }
         },
     ) {
-        LazyColumn(
-            contentPadding = PaddingValues(horizontal = Spacing.Loose, vertical = Spacing.Tight),
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-        ) {
-            items(favFolders, key = { it.id }, contentType = { "folder" }) { folder ->
-                ToggleRow(
-                    checked = selected[folder.id] ?: folder.containsThis,
-                    onToggle = { checked -> selected[folder.id] = checked },
-                    label = folder.title,
-                    count = formatCount(folder.count.toLong()),
-                )
+        if (editor != null) {
+            FavFolderEditorBody(
+                state = editor,
+                actions = editorActions,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = Spacing.Loose, vertical = Spacing.Tight),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            ) {
+                items(favFolders, key = { it.id }, contentType = { "folder" }) { folder ->
+                    ToggleRow(
+                        checked = selected[folder.id] ?: folder.containsThis,
+                        onToggle = { checked -> selected[folder.id] = checked },
+                        label = folder.title,
+                        count = formatCount(folder.count.toLong()),
+                    )
+                }
             }
         }
     }

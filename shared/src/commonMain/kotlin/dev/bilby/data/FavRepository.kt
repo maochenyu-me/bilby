@@ -203,6 +203,21 @@ class FavRepository(
         mapOf("media_id" to mediaId.toString(), "platform" to "web"),
     )
 
+    /**
+     * 从收藏夹移除若干条目。走 batch-deal(与播放页「收藏到」面板同一个接口,见
+     * [VideoActionRepository.favorite]):resources 是逗号拼起来的 aid:type,del_media_ids
+     * 只带这一个收藏夹,视频在别的收藏夹里的收藏不受影响。条目可能是音频/剧集/失效稿,
+     * type 照条目本身带,不能一律当视频(2)。
+     */
+    suspend fun removeResources(mediaId: Long, items: List<FavVideo>): BiliResult<Unit> = client.postAction(
+        RESOURCE_DEAL_URL,
+        mapOf(
+            "resources" to items.joinToString(",") { "${it.aid}:${it.type}" },
+            "add_media_ids" to "",
+            "del_media_ids" to mediaId.toString(),
+        ),
+    )
+
 
     private fun FavMediaDto.toFavVideo() = FavVideo(
         aid = id,
@@ -245,6 +260,7 @@ class FavRepository(
         const val FOLDER_DEL_URL = "${BiliConstants.WEB_HOST}/x/v3/fav/folder/del"
         const val RESOURCE_LIST_URL = "${BiliConstants.WEB_HOST}/x/v3/fav/resource/list"
         const val RESOURCE_CLEAN_URL = "${BiliConstants.WEB_HOST}/x/v3/fav/resource/clean"
+        const val RESOURCE_DEAL_URL = "${BiliConstants.WEB_HOST}/x/v3/fav/resource/batch-deal"
 
         /** 内容的 attr 取这两个值时条目正常,见 [FavMediaDto.attr]。 */
         val VALID_MEDIA_ATTRS = setOf(0, 16)

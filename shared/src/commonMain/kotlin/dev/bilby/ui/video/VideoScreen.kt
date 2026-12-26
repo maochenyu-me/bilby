@@ -91,6 +91,8 @@ import dev.bilby.ui.player.QueuePositionText
 import dev.bilby.ui.player.buildEpisodeRows
 import dev.bilby.data.CommentSort
 import dev.bilby.data.FavFolder
+import dev.bilby.ui.fav.FavFolderEditorActions
+import dev.bilby.ui.fav.FavFolderEditorState
 import dev.bilby.data.FollowState
 import dev.bilby.data.MemberCard
 import dev.bilby.data.QueueContext
@@ -219,6 +221,10 @@ fun VideoScreen(
     onCoinDialogClosed: () -> Unit,
     onOpenFavPicker: () -> Unit,
     onFavConfirm: (addIds: List<Long>, delIds: List<Long>) -> Unit,
+    /** 播放页「收藏到」面板里的新建收藏夹（仅 Android 展示入口，桌面端忽略）。 */
+    favFolderEditor: FavFolderEditorState?,
+    favFolderEditorActions: FavFolderEditorActions,
+    onCreateFavFolder: () -> Unit,
     onRelatedVideoClick: (bvid: String) -> Unit,
     /** 评论正文里引的那条链接。站内解析归导航层,见 MainActivity 的 openLink。 */
     onOpenLink: (String) -> Unit,
@@ -1324,6 +1330,9 @@ fun VideoScreen(
                 onCoinDialogClosed = onCoinDialogClosed,
                 onOpenFavPicker = onOpenFavPicker,
                 onFavConfirm = onFavConfirm,
+                favFolderEditor = favFolderEditor,
+                favFolderEditorActions = favFolderEditorActions,
+                onCreateFavFolder = onCreateFavFolder,
                 onOpenLink = onOpenLink,
                 onSeek = seekToTimestamp,
                 banner = if (expandedLayout && !immersive && nightBanner != null) {

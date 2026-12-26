@@ -4327,6 +4327,7 @@ private fun ToViewListRoute(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FavFolderRoute(
     container: AppContainer,
@@ -4350,6 +4351,16 @@ private fun FavFolderRoute(
     // 这个收藏夹没了,这一页也就没有东西可看。
     LaunchedEffect(state.deleted) { if (state.deleted) onBack() }
 
+    // 多选只在 Android 提供入口(长按条目进入),null 表示不在多选态;空集合是多选态里的
+    // 合法状态。选中集合照 HistoryRoute 放在路由里而不是 ViewModel:离开这一页就该没有。
+    var selectedIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var confirmingRemove by remember { mutableStateOf(false) }
+    // 列表刷新或移除后把已经不在列表里的选中 id 裁掉,顶栏计数才不会停在旧值。
+    LaunchedEffect(state.items) {
+        selectedIds = selectedIds?.intersect(state.items.map { it.aid }.toSet())
+    }
+    BackHandler(enabled = selectedIds != null) { selectedIds = null }
+
     // 队列就是眼前这份:排序与生效中的搜索词一起带上,页号按这条在列表里的位置算。
     val queueContext = { item: FavVideo ->
         val index = state.items.indexOf(item).coerceAtLeast(0)
@@ -4366,25 +4377,83 @@ private fun FavFolderRoute(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            FavFolderTopBar(
-                title = folderTitle,
-                folder = state.info,
-                keyword = state.keyword,
-                appliedKeyword = state.appliedKeyword,
-                cleaning = state.cleaning,
-                refreshing = state.refreshing,
-                onRefresh = vm::refresh,
-                onKeywordChange = vm::onKeywordChange,
-                onSearch = vm::search,
-                onCloseSearch = vm::closeSearch,
-                onEdit = vm.manager::startEdit,
-                onCleanInvalid = vm::cleanInvalid,
-                onDelete = vm.manager::startDelete,
-                onBack = onBack,
-                scrollBehavior = scrollBehavior,
-            )
+            val selected = selectedIds
+            if (selected == null) {
+                FavFolderTopBar(
+                    title = folderTitle,
+                    folder = state.info,
+                    keyword = state.keyword,
+                    appliedKeyword = state.appliedKeyword,
+                    cleaning = state.cleaning,
+                    refreshing = state.refreshing,
+                    onRefresh = vm::refresh,
+                    onKeywordChange = vm::onKeywordChange,
+                    onSearch = vm::search,
+                    onCloseSearch = vm::closeSearch,
+                    onEdit = vm.manager::startEdit,
+                    onCreate = vm.manager::startCreate,
+                    onCleanInvalid = vm::cleanInvalid,
+                    onDelete = vm.manager::startDelete,
+                    onBack = onBack,
+                    scrollBehavior = scrollBehavior,
+                )
+            } else {
+                // 多选时顶栏只留退出按钮与选中计数，批量动作收到底部拇指区浮动工具条。
+                BilbyTopBar(
+                    title = stringResource(Res.string.fav_selected_count, selected.size),
+                    onBack = { selectedIds = null },
+                    scrollBehavior = scrollBehavior,
+                )
+            }
+        },
+        floatingActionButtonPosition = FabPosition.Center,
+        floatingActionButton = {
+            if (isAndroidUi) {
+                val fadeSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+                AnimatedVisibility(
+                    visible = selectedIds != null,
+                    enter = slideInVertically { it } + fadeIn(fadeSpec),
+                    exit = slideOutVertically { it } + fadeOut(fadeSpec),
+                ) {
+                    val ids = selectedIds ?: emptySet()
+                    val all = remember(state.items) { state.items.map { it.aid }.toSet() }
+                    val allSelected = all.isNotEmpty() && ids == all
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+                    ) {
+                        ToggleButton(
+                            checked = allSelected,
+                            onCheckedChange = { selectedIds = if (allSelected) emptySet() else all },
+                        ) {
+                            Icon(Icons.Outlined.SelectAll, contentDescription = null)
+                            Spacer(Modifier.width(Spacing.Hair))
+                            Text(stringResource(Res.string.fav_select_all))
+                        }
+                        Spacer(Modifier.width(Spacing.Tight))
+                        DestructiveConfirmButton(
+                            text = stringResource(Res.string.fav_remove),
+                            enabled = ids.isNotEmpty() && !state.removing &&
+                                !state.loading && !state.appending && !state.refreshing,
+                            onClick = { confirmingRemove = true },
+                        )
+                    }
+                }
+            }
         },
     ) { insets ->
+        val layoutDirection = LocalLayoutDirection.current
+        val effectivePadding = if (selectedIds != null) {
+            // 底部浮动工具条会盖住最后一行,多选时让出它的高度。
+            PaddingValues(
+                start = insets.calculateStartPadding(layoutDirection),
+                top = insets.calculateTopPadding(),
+                end = insets.calculateEndPadding(layoutDirection),
+                bottom = insets.calculateBottomPadding() + ToViewFabClearance,
+            )
+        } else {
+            insets
+        }
         FavFolderScreen(
             state = state,
             editor = editor,
@@ -4399,7 +4468,26 @@ private fun FavFolderRoute(
             editorActions = vm.manager.editorActions,
             deletionActions = vm.manager.deletionActions,
             onUpClick = onUpClick,
-            contentPadding = insets,
+            selectedIds = selectedIds,
+            onToggleSelection = { item ->
+                val current = selectedIds ?: emptySet()
+                selectedIds = if (item.aid in current) current - item.aid else current + item.aid
+            },
+            contentPadding = effectivePadding,
+        )
+    }
+
+    if (confirmingRemove) {
+        val ids = selectedIds ?: emptySet()
+        // 复用历史页那款只有标题的确认框:陈述动作即止,确认钮用高危填充色标出动词。
+        HistoryConfirmDialog(
+            message = stringResource(Res.string.fav_remove_confirm, folderTitle, ids.size),
+            confirmLabel = stringResource(Res.string.fav_remove),
+            onConfirm = {
+                vm.remove(state.items.filter { it.aid in ids })
+                selectedIds = null
+            },
+            onDismiss = { confirmingRemove = false },
         )
     }
 }
@@ -5089,6 +5177,7 @@ private fun VideoPane(
                     container.videoRepository,
                     container.agentLoop,
                     container.videoActionRepository,
+                    container.favRepository,
                     container.settings,
                     container.sponsorBlockRepository,
                     container.toViewRepository,
@@ -5114,6 +5203,7 @@ private fun VideoPane(
     val coinAttempt by vm.coinAttempt.collectAsStateWithLifecycle()
     val tripleOutcome by vm.tripleOutcome.collectAsStateWithLifecycle()
     val favFolders by vm.favFolders.collectAsStateWithLifecycle()
+    val favFolderEditor by vm.folderManager.editor.collectAsStateWithLifecycle()
     val sponsorSegments by vm.sponsorSegments.collectAsStateWithLifecycle()
     val followState by vm.followState.collectAsStateWithLifecycle()
     val upCard by vm.upCard.collectAsStateWithLifecycle()
@@ -5191,6 +5281,9 @@ private fun VideoPane(
         onCoinDialogClosed = vm::clearCoinAttempt,
         onOpenFavPicker = vm::openFavPicker,
         onFavConfirm = vm::confirmFavorite,
+        favFolderEditor = favFolderEditor,
+        favFolderEditorActions = vm.folderManager.editorActions,
+        onCreateFavFolder = vm.folderManager::startCreate,
         onRelatedVideoClick = onOpenVideo,
         onOpenLink = onOpenLink,
         onCommentSort = { commentVm?.setSort(it) },

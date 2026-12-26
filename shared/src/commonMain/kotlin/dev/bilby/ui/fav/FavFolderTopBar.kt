@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -56,6 +57,7 @@ import dev.bilby.stringResource
 import dev.bilby.ui.BackHandler
 import dev.bilby.ui.CaptionDragHeight
 import dev.bilby.ui.LocalWindowCaption
+import dev.bilby.ui.isAndroidUi
 import dev.bilby.ui.components.BilbyTooltip
 import dev.bilby.ui.components.LocalPointerSource
 import dev.bilby.ui.components.RegisterPageSearch
@@ -84,6 +86,7 @@ fun FavFolderTopBar(
     onSearch: () -> Unit,
     onCloseSearch: () -> Unit,
     onEdit: (FavFolderDetail) -> Unit,
+    onCreate: () -> Unit,
     onCleanInvalid: () -> Unit,
     onDelete: (FavFolderDetail) -> Unit,
     onBack: () -> Unit,
@@ -129,8 +132,14 @@ fun FavFolderTopBar(
         val closeLabel = stringResource(Res.string.fav_search_close)
         val actionsLabel = stringResource(Res.string.fav_folder_actions, folder?.title.orEmpty())
         val editLabel = stringResource(Res.string.fav_folder_edit_info)
+        val createLabel = stringResource(Res.string.fav_folder_create)
         val cleanLabel = stringResource(Res.string.fav_clean_invalid)
         val deleteLabel = stringResource(Res.string.fav_folder_delete_title)
+        // 新建入口只在 Android 提供；桌面端保持原有操作栏（AGENTS：共享改动不得改变桌面端行为）。
+        val androidCreate = isAndroidUi
+        val deletable = folder != null && !folder.isDefault
+        val actionOffset = if (androidCreate) 1 else 0
+        val totalOverflow = 2 + actionOffset + if (deletable) 1 else 0
         val appBarRowContent: @Composable () -> Unit = {
             AppBarRow(
                 maxItemCount = 2,
@@ -182,9 +191,29 @@ fun FavFolderTopBar(
                             )
                         },
                     )
+                    if (androidCreate) {
+                        customItem(
+                            appbarContent = {
+                                BilbyTooltip(text = createLabel) {
+                                    IconButton(onClick = onCreate) {
+                                        Icon(Icons.Outlined.Add, contentDescription = createLabel)
+                                    }
+                                }
+                            },
+                            menuContent = { menuState ->
+                                DropdownMenuItem(
+                                    text = { Text(createLabel) },
+                                    onClick = {
+                                        menuState.dismiss()
+                                        onCreate()
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                                    shape = menuItemShape(0, totalOverflow),
+                                )
+                            },
+                        )
+                    }
                     if (folder != null) {
-                        val deletable = !folder.isDefault
-                        val totalOverflow = 2 + if (deletable) 1 else 0
                         customItem(
                             appbarContent = {
                                 BilbyTooltip(text = editLabel) {
@@ -201,7 +230,7 @@ fun FavFolderTopBar(
                                         onEdit(folder)
                                     },
                                     leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
-                                    shape = menuItemShape(0, totalOverflow),
+                                    shape = menuItemShape(actionOffset, totalOverflow),
                                 )
                             },
                         )
@@ -222,7 +251,7 @@ fun FavFolderTopBar(
                                     },
                                     enabled = !cleaning,
                                     leadingIcon = { Icon(Icons.Outlined.CleaningServices, contentDescription = null) },
-                                    shape = menuItemShape(1, totalOverflow),
+                                    shape = menuItemShape(actionOffset + 1, totalOverflow),
                                 )
                             },
                         )
@@ -243,7 +272,7 @@ fun FavFolderTopBar(
                                             onDelete(folder)
                                         },
                                         leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
-                                        shape = menuItemShape(2, totalOverflow),
+                                        shape = menuItemShape(actionOffset + 2, totalOverflow),
                                     )
                                 },
                             )

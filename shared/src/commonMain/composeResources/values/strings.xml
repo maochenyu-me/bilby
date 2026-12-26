@@ -697,6 +697,13 @@
     <string name="fav_clean_invalid_confirm">清除失效内容?</string>
     <string name="fav_clean_done">已清除失效内容</string>
     <string name="fav_clean_failed">清除失败：%1$s</string>
+    <!-- 二改新增：收藏夹内移除（单条/批量多选） -->
+    <string name="fav_remove">移除收藏</string>
+    <string name="fav_remove_confirm">从「%1$s」移除 %2$d 条？</string>
+    <string name="fav_remove_done">已移除 %1$d 条</string>
+    <string name="fav_remove_failed">移除失败：%1$s</string>
+    <string name="fav_select_all">全选</string>
+    <string name="fav_selected_count">已选 %1$d 项</string>
 
     <!-- 个人页 -->
     <string name="tab_profile">我的</string>

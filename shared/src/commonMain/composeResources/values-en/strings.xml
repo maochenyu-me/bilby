@@ -611,6 +611,12 @@
     <string name="fav_clean_invalid_confirm">Remove unavailable items?</string>
     <string name="fav_clean_done">Unavailable items removed</string>
     <string name="fav_clean_failed">Could not remove: %1$s</string>
+    <string name="fav_remove">Remove from folder</string>
+    <string name="fav_remove_confirm">Remove %2$d items from %1$s?</string>
+    <string name="fav_remove_done">Removed %1$d items</string>
+    <string name="fav_remove_failed">Could not remove: %1$s</string>
+    <string name="fav_select_all">Select all</string>
+    <string name="fav_selected_count">%1$d selected</string>
 
     <string name="tab_profile">Me</string>
     <string name="tab_library">Library</string>

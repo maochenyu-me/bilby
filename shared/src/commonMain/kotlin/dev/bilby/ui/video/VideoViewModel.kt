@@ -16,6 +16,7 @@ import dev.bilby.agent.ChatMessage
 import dev.bilby.agent.TraceItem
 import dev.bilby.api.BiliResult
 import dev.bilby.ui.errorTextRes
+import dev.bilby.ui.fav.FavFolderManager
 import org.jetbrains.compose.resources.StringResource
 import dev.bilby.danmaku.DanmakuRepository
 import dev.bilby.danmaku.DanmakuVote
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import dev.bilby.data.FavFolder
+import dev.bilby.data.FavRepository
 import dev.bilby.data.MemberCard
 import dev.bilby.data.VideoActionRepository
 import dev.bilby.data.VideoDetail
@@ -142,6 +144,7 @@ class VideoViewModel(
     private val repository: VideoRepository,
     private val agentLoop: AgentLoop,
     private val actionRepository: VideoActionRepository,
+    private val favRepository: FavRepository,
     private val settings: SettingsStore,
     private val sponsorBlockRepository: SponsorBlockRepository,
     private val toViewRepository: ToViewRepository,
@@ -362,6 +365,17 @@ class VideoViewModel(
 
     private val _favFolders = MutableStateFlow<List<FavFolder>>(emptyList())
     val favFolders: StateFlow<List<FavFolder>> = _favFolders.asStateFlow()
+
+    /**
+     * 收藏到面板里新建收藏夹的状态与保存，复用收藏夹页面那套 [FavFolderManager]。
+     * 保存成功只刷新收藏夹列表，不替用户把当前视频收进新夹——勾选与保存仍由用户决定。
+     */
+    val folderManager = FavFolderManager(
+        repository = favRepository,
+        scope = viewModelScope,
+        onSaved = { refreshFavFolders() },
+        onDeleted = {},
+    )
 
     private val _coinAttempt = MutableStateFlow<CoinAttempt>(CoinAttempt.Idle)
 
@@ -1360,6 +1374,16 @@ class VideoViewModel(
 
     fun openFavPicker() {
         val aid = _state.value.detail?.aid ?: return
+        loadFavFolders(aid)
+    }
+
+    /** 新建收藏夹成功后重取一份列表：接口不回新夹的 id，也不自动把当前视频收进去。 */
+    private fun refreshFavFolders() {
+        val aid = _state.value.detail?.aid ?: return
+        loadFavFolders(aid)
+    }
+
+    private fun loadFavFolders(aid: Long) {
         val startGeneration = generation
         viewModelScope.launch {
             val mid = settings.credentials.first().dedeUserId.toLongOrNull() ?: return@launch

@@ -1,5 +1,6 @@
 package dev.bilby.ui.fav
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import dev.bilby.ui.components.LocalPointerSource
 
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Headphones as OutlinedHeadphones
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -28,10 +30,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -59,6 +69,7 @@ import dev.bilby.ui.components.rememberCopyAction
 import dev.bilby.ui.components.videoCommonMenuItemCount
 import dev.bilby.ui.errorTextRes
 import dev.bilby.ui.formatRelativeTime
+import dev.bilby.ui.isAndroidUi
 import dev.bilby.ui.theme.Spacing
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,6 +97,8 @@ data class FavFolderUiState(
     val keyword: String = "",
     val appliedKeyword: String = "",
     val cleaning: Boolean = false,
+    /** 正在从收藏夹移除选中条目;在途期间刷新/翻页/排序/搜索/清失效都先不进,见 [FavFolderViewModel.remove]。 */
+    val removing: Boolean = false,
     /** 这个收藏夹刚被删掉。页面据此退回上一页,见 `BilbyApp` 的 FavFolderRoute。 */
     val deleted: Boolean = false,
     val notice: FavNotice? = null,
@@ -95,11 +108,17 @@ data class FavFolderUiState(
  * 没有可执行动作的一句提示。每次换一个新 id,`LaunchedEffect` 靠它重新弹 snackbar。
  *
  * @param reason 失败原因的资源 id(见 [dev.bilby.ui.errorTextRes]),成功类的提示为 null。
+ * @param count 移除成功时移掉的条数,其余提示不用。
  */
 @Immutable
-data class FavNotice(val id: Long, val kind: FavNoticeKind, val reason: StringResource? = null)
+data class FavNotice(
+    val id: Long,
+    val kind: FavNoticeKind,
+    val reason: StringResource? = null,
+    val count: Int = 0,
+)
 
-enum class FavNoticeKind { CleanDone, CleanFailed }
+enum class FavNoticeKind { CleanDone, CleanFailed, RemoveDone, RemoveFailed }
 
 class FavFolderViewModel(
     private val mediaId: Long,
@@ -116,7 +135,8 @@ class FavFolderViewModel(
     val manager = FavFolderManager(
         repository = repository,
         scope = viewModelScope,
-        onSaved = { refreshInfo() },
+        // 新建时 mediaId 为 null：新建的是别的收藏夹，这个页面的标题与内容都没有变，不必重取 info。
+        onSaved = { mediaId -> if (mediaId != null) refreshInfo() },
         onDeleted = { _state.update { it.copy(deleted = true) } },
     )
 
@@ -139,7 +159,7 @@ class FavFolderViewModel(
 
     fun loadMore(replace: Boolean = false) {
         val current = _state.value
-        if (current.loading || current.appending || !current.hasMore) return
+        if (current.loading || current.appending || !current.hasMore || current.removing) return
         val next = if (replace) 1 else page + 1
         val gen = generation
         _state.update {
@@ -191,7 +211,7 @@ class FavFolderViewModel(
     fun refresh() = reload(refreshing = true)
 
     fun setOrder(order: FavOrder) {
-        if (order == _state.value.order) return
+        if (order == _state.value.order || _state.value.removing) return
         _state.update { it.copy(order = order) }
         reload(refreshing = false)
     }
@@ -200,6 +220,7 @@ class FavFolderViewModel(
 
     /** 回车。生效的是输入框里此刻的字;与上一次生效的一样就不重拉。 */
     fun search() {
+        if (_state.value.removing) return
         val keyword = _state.value.keyword.trim()
         if (keyword == _state.value.appliedKeyword) return
         _state.update { it.copy(appliedKeyword = keyword) }
@@ -208,12 +229,14 @@ class FavFolderViewModel(
 
     /** 退出搜索。清掉关键词;真筛过才重拉,只敲了字没回车的话列表本来就是全部。 */
     fun closeSearch() {
+        if (_state.value.removing) return
         val wasFiltering = _state.value.appliedKeyword.isNotEmpty()
         _state.update { it.copy(keyword = "", appliedKeyword = "") }
         if (wasFiltering) reload(refreshing = false)
     }
 
     private fun reload(refreshing: Boolean) {
+        if (_state.value.removing) return
         generation++
         job?.cancel()
         page = 0
@@ -248,7 +271,7 @@ class FavFolderViewModel(
      * 未必就是全部,本地摘不干净。
      */
     fun cleanInvalid() {
-        if (_state.value.cleaning) return
+        if (_state.value.cleaning || _state.value.removing) return
         _state.update { it.copy(cleaning = true) }
         viewModelScope.launch {
             val result = repository.cleanInvalid(mediaId)
@@ -263,13 +286,48 @@ class FavFolderViewModel(
         }
     }
 
+    /**
+     * 从当前收藏夹移除若干条。乐观更新:立刻从列表摘掉、条数跟着减,失败把列表与 info 放回
+     * 原位并弹一句失败提示;成功后不重拉(与收藏/点赞那几处一致)。在途期间列表的其它变更
+     * (翻页/刷新/排序/搜索/清失效)一律不进,否则失败回滚的快照会盖掉它们。
+     */
+    fun remove(items: List<FavVideo>) {
+        // 翻页/刷新在途时不动列表:它们的响应会在移除途中落地,失败回滚的快照就盖掉新内容了。
+        val current = _state.value
+        if (items.isEmpty() || current.removing || current.loading || current.appending || current.refreshing) return
+        val before = current
+        val ids = items.map { it.aid }.toSet()
+        _state.update {
+            it.copy(
+                removing = true,
+                items = it.items.filterNot { v -> v.aid in ids },
+                info = it.info?.let { info -> info.copy(count = (info.count - items.size).coerceAtLeast(0)) },
+            )
+        }
+        viewModelScope.launch {
+            val result = repository.removeResources(mediaId, items)
+            if (result is BiliResult.Ok) {
+                _state.update { it.copy(removing = false) }
+                notice(FavNoticeKind.RemoveDone, null, count = items.size)
+                // 把已经翻到的条目删空了但服务端还有后续页:本地没有下一页可翻,整份重拉。
+                val after = _state.value
+                if (after.items.isEmpty() && after.hasMore) reload(refreshing = true)
+            } else {
+                // 回滚只动 items 与 info:在途期间输入框里的字可能已经变了,不能被快照一并盖回去。
+                val reason = result.errorTextRes("移除收藏夹内容(media_id=$mediaId, count=${items.size})")
+                _state.update { it.copy(removing = false, items = before.items, info = before.info) }
+                notice(FavNoticeKind.RemoveFailed, reason)
+            }
+        }
+    }
+
     fun dismissNotice(notice: FavNotice) {
         _state.update { if (it.notice?.id == notice.id) it.copy(notice = null) else it }
     }
 
     /** 失败的原因已经由 errorTextRes 连同 media_id 打进日志,这里只管弹出来。 */
-    private fun notice(kind: FavNoticeKind, reason: StringResource?) {
-        _state.update { it.copy(notice = FavNotice(nextEventId(), kind, reason)) }
+    private fun notice(kind: FavNoticeKind, reason: StringResource?, count: Int = 0) {
+        _state.update { it.copy(notice = FavNotice(nextEventId(), kind, reason, count)) }
     }
 
     private var eventId = 0L
@@ -288,9 +346,12 @@ private val FavOrders = listOf(
  * 结果提示只有这一页有,为它把 `SnackbarHostState` 穿到导航层不值。
  *
  * **行尾没有取消收藏的按钮。** 收藏夹是攒下来的东西,不像稍后再看要常常清;行尾常驻一个叉号,
- * 滑动时手指最容易碰到它。失效稿件的清理在菜单的「清除失效内容」。
+ * 滑动时手指最容易碰到它。要移除某条走多选(仅 Android:长按条目进入选择模式,顶栏变选中
+ * 计数,底部浮动工具条一次移除选中的几条),失效稿件的清理仍在菜单的「清除失效内容」。
  *
  * 顶栏(搜索、管理菜单)在 [FavFolderTopBar],这里是概览页头卡与自适应列表/网格。
+ *
+ * @param selectedIds 已选条目的 aid;`null` 表示不在多选态(空集合是多选态里的合法状态)。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -308,11 +369,15 @@ fun FavFolderScreen(
     onListenItem: ((FavVideo) -> Unit)? = null,
     onUpClick: (Long) -> Unit = {},
     onRefresh: () -> Unit = {},
+    selectedIds: Set<Long>? = null,
+    onToggleSelection: (FavVideo) -> Unit = {},
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val layoutDirection = LocalLayoutDirection.current
+    val haptics = LocalHapticFeedback.current
+    val selecting = selectedIds != null
 
     val notice = state.notice
     val noticeText = notice?.let { it.text() }
@@ -371,98 +436,158 @@ fun FavFolderScreen(
                         },
                     ) { item ->
                         val rowUi = item.toRowUi()
-                        val bvid = if (item.playable) item.bvid else ""
-                        val copyFallbackTitle = bvid.isEmpty() && !item.invalid && item.title.isNotBlank()
-                        val hasMenu = item.playable || item.upMid != 0L || copyFallbackTitle
-
-                        if (hasMenu) {
-                            val copyTitleAction = rememberCopyAction()
-                            ContextMenuBox(
-                                onClick = null,
-                                menuLabel = stringResource(Res.string.menu_item_actions),
-                                menu = { close ->
-                                    val canListenOne = item.playable && onListenItem != null
-                                    val leadingCount = (if (canListenOne) 1 else 0) + (if (copyFallbackTitle) 1 else 0)
-                                    val totalCount = leadingCount + videoCommonMenuItemCount(
-                                        bvid = bvid,
-                                        upMid = item.upMid,
-                                        onOpenUpSpace = onUpClick,
-                                        title = item.title,
-                                    )
-                                    var menuIndex = 0
-                                    if (canListenOne) {
-                                        val listenIdx = menuIndex++
-                                        DropdownMenuItem(
-                                            onClick = {
-                                                close()
-                                                onListenItem.invoke(item)
-                                            },
-                                            text = { Text(stringResource(Res.string.video_action_listen)) },
-                                            leadingIcon = {
-                                                Icon(Icons.Outlined.OutlinedHeadphones, contentDescription = null)
-                                            },
-                                            shape = menuItemShape(listenIdx, totalCount),
-                                        )
-                                    }
-                                    if (copyFallbackTitle) {
-                                        val copyIdx = menuIndex++
-                                        DropdownMenuItem(
-                                            onClick = {
-                                                close()
-                                                copyTitleAction(item.title)
-                                            },
-                                            text = { Text(stringResource(Res.string.action_copy_title)) },
-                                            leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
-                                            shape = menuItemShape(copyIdx, totalCount),
-                                        )
-                                    }
-                                    VideoCommonMenuItems(
-                                        bvid = bvid,
-                                        title = item.title,
-                                        close = close,
-                                        upMid = item.upMid,
-                                        onOpenUpSpace = onUpClick,
-                                        coverUrl = item.coverUrl,
-                                        upName = item.upName,
-                                        durationSeconds = item.durationSeconds,
-                                        startIndex = leadingCount,
-                                        totalCount = totalCount,
-                                    )
-                                },
-                            ) { openMenu ->
-                                if (multiColumn) {
-                                    VideoGridCard(
-                                        ui = rowUi,
-                                        enabled = item.playable,
-                                        onClick = { if (item.playable) onItemClick(item) },
-                                        onLongClick = if (item.playable) openMenu else null,
-                                        onUpClick = if (item.upMid != 0L) ({ onUpClick(item.upMid) }) else null,
-                                        modifier = Modifier.padding(2.dp),
-                                    )
-                                } else {
-                                    VideoRow(
-                                        item = rowUi,
-                                        // 失效稿件、音频与剧集照常列出但不可点:前者悄悄隐藏会让人以为自己记错了
-                                        // 收藏过什么,后两者不在本应用的范围里(UGC-only)。
-                                        enabled = item.playable,
-                                        onClick = { if (item.playable) onItemClick(item) },
-                                        onLongClick = if (item.playable) openMenu else null,
-                                    )
-                                }
-                            }
-                        } else if (multiColumn) {
-                            VideoGridCard(
-                                ui = rowUi,
-                                enabled = item.playable,
-                                onClick = { if (item.playable) onItemClick(item) },
-                                modifier = Modifier.padding(2.dp),
-                            )
+                        val isSelected = selectedIds != null && item.aid in selectedIds
+                        // 选中态淡入,不是跳变。与 HistoryScreen / OfflineScreen 同一套。
+                        val rowColor by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                Color.Transparent
+                            },
+                            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                            label = "fav-row-selected",
+                        )
+                        val selectionModifier = if (selecting) {
+                            Modifier.semantics { selected = isSelected }
                         } else {
-                            VideoRow(
-                                item = rowUi,
-                                enabled = item.playable,
-                                onClick = { if (item.playable) onItemClick(item) },
-                            )
+                            Modifier
+                        }
+                        // 选择态里点/长按都是切换勾选;非选择态只有能播的条目可点。
+                        val onCardClick: () -> Unit = {
+                            if (selecting) onToggleSelection(item) else if (item.playable) onItemClick(item)
+                        }
+                        val renderItem: @Composable ((() -> Unit)?) -> Unit = { onLongClick ->
+                            if (multiColumn) {
+                                VideoGridCard(
+                                    ui = rowUi,
+                                    enabled = selecting || item.playable,
+                                    onClick = onCardClick,
+                                    onLongClick = onLongClick,
+                                    onUpClick = if (!selecting && item.upMid != 0L) ({ onUpClick(item.upMid) }) else null,
+                                    overflow = if (selecting) {
+                                        {
+                                            Box(modifier = Modifier.padding(start = Spacing.Hair)) {
+                                                Checkbox(checked = isSelected, onCheckedChange = null)
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier
+                                        .padding(2.dp)
+                                        .then(
+                                            if (selecting) {
+                                                Modifier
+                                                    .clip(MaterialTheme.shapes.large)
+                                                    .drawBehind { drawRect(rowColor) }
+                                                    .then(selectionModifier)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                )
+                            } else {
+                                VideoRow(
+                                    item = rowUi,
+                                    // 失效稿件、音频与剧集照常列出但不可点:前者悄悄隐藏会让人以为自己记错了
+                                    // 收藏过什么,后两者不在本应用的范围里(UGC-only);选择态下它们照常可勾选移除。
+                                    enabled = selecting || item.playable,
+                                    onClick = onCardClick,
+                                    onLongClick = onLongClick,
+                                    modifier = if (selecting) {
+                                        Modifier.drawBehind { drawRect(rowColor) }.then(selectionModifier)
+                                    } else {
+                                        Modifier
+                                    },
+                                    // 整行染色而不是只画一个勾:勾在行尾,而人是从左往右扫的。
+                                    trailing = if (selecting) {
+                                        {
+                                            Checkbox(checked = isSelected, onCheckedChange = null)
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
+                        }
+
+                        if (selecting) {
+                            renderItem({ onToggleSelection(item) })
+                        } else if (isAndroidUi) {
+                            // 仅 Android:长按条目进入选择并勾中它(照 HistoryScreen)。桌面端不提供入口,
+                            // 保持原长按/右键菜单。
+                            val enterSelection: (() -> Unit)? = if (item.playable) {
+                                {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleSelection(item)
+                                }
+                            } else {
+                                null
+                            }
+                            renderItem(enterSelection)
+                        } else {
+                            val bvid = if (item.playable) item.bvid else ""
+                            val copyFallbackTitle = bvid.isEmpty() && !item.invalid && item.title.isNotBlank()
+                            if (item.playable || item.upMid != 0L || copyFallbackTitle) {
+                                val copyTitleAction = rememberCopyAction()
+                                ContextMenuBox(
+                                    onClick = null,
+                                    menuLabel = stringResource(Res.string.menu_item_actions),
+                                    menu = { close ->
+                                        val canListenOne = item.playable && onListenItem != null
+                                        val leadingCount = (if (canListenOne) 1 else 0) + (if (copyFallbackTitle) 1 else 0)
+                                        val totalCount = leadingCount + videoCommonMenuItemCount(
+                                            bvid = bvid,
+                                            upMid = item.upMid,
+                                            onOpenUpSpace = onUpClick,
+                                            title = item.title,
+                                        )
+                                        var menuIndex = 0
+                                        if (canListenOne) {
+                                            val listenIdx = menuIndex++
+                                            DropdownMenuItem(
+                                                onClick = {
+                                                    close()
+                                                    onListenItem.invoke(item)
+                                                },
+                                                text = { Text(stringResource(Res.string.video_action_listen)) },
+                                                leadingIcon = {
+                                                    Icon(Icons.Outlined.OutlinedHeadphones, contentDescription = null)
+                                                },
+                                                shape = menuItemShape(listenIdx, totalCount),
+                                            )
+                                        }
+                                        if (copyFallbackTitle) {
+                                            val copyIdx = menuIndex++
+                                            DropdownMenuItem(
+                                                onClick = {
+                                                    close()
+                                                    copyTitleAction(item.title)
+                                                },
+                                                text = { Text(stringResource(Res.string.action_copy_title)) },
+                                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
+                                                shape = menuItemShape(copyIdx, totalCount),
+                                            )
+                                        }
+                                        VideoCommonMenuItems(
+                                            bvid = bvid,
+                                            title = item.title,
+                                            close = close,
+                                            upMid = item.upMid,
+                                            onOpenUpSpace = onUpClick,
+                                            coverUrl = item.coverUrl,
+                                            upName = item.upName,
+                                            durationSeconds = item.durationSeconds,
+                                            startIndex = leadingCount,
+                                            totalCount = totalCount,
+                                        )
+                                    },
+                                ) { openMenu ->
+                                    renderItem(if (item.playable) openMenu else null)
+                                }
+                            } else {
+                                renderItem(null)
+                            }
                         }
                     }
                 }
@@ -547,6 +672,8 @@ private fun FavNotice.text(): String {
     return when (kind) {
         FavNoticeKind.CleanDone -> stringResource(Res.string.fav_clean_done)
         FavNoticeKind.CleanFailed -> stringResource(Res.string.fav_clean_failed, reasonText)
+        FavNoticeKind.RemoveDone -> stringResource(Res.string.fav_remove_done, count)
+        FavNoticeKind.RemoveFailed -> stringResource(Res.string.fav_remove_failed, reasonText)
     }
 }
 

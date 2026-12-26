@@ -78,66 +78,78 @@ fun FavFolderEditorDialog(state: FavFolderEditorState, actions: FavFolderEditorA
             }
         },
     ) {
-        if (state.loading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = Spacing.Loose),
-                contentAlignment = Alignment.Center,
-            ) {
-                LoadingSpinner()
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.Loose, vertical = Spacing.Tight),
-                verticalArrangement = Arrangement.spacedBy(Spacing.Cozy),
-            ) {
+        FavFolderEditorBody(state, actions, Modifier.weight(1f, fill = false))
+    }
+}
+
+/**
+ * 新建/编辑表单的正文。收藏夹页面走 [FavFolderEditorDialog]，播放页「收藏到」面板在同一个
+ * [PaneSheet] 里切到新建态时也用它（同一时刻只能有一块面板，不能再叠一个）。
+ */
+@Composable
+internal fun FavFolderEditorBody(
+    state: FavFolderEditorState,
+    actions: FavFolderEditorActions,
+    modifier: Modifier = Modifier,
+) {
+    if (state.loading) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = Spacing.Loose),
+            contentAlignment = Alignment.Center,
+        ) {
+            LoadingSpinner()
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = Spacing.Loose, vertical = Spacing.Tight),
+            verticalArrangement = Arrangement.spacedBy(Spacing.Cozy),
+        ) {
+            OutlinedTextField(
+                value = state.title,
+                onValueChange = actions.onTitleChange,
+                label = { Text(stringResource(Res.string.fav_folder_title_label)) },
+                singleLine = true,
+                // 默认收藏夹的名称是固定的,改不了;它的公开性仍然能改,所以面板照开。
+                enabled = !state.isDefaultFolder,
+                modifier = Modifier.fillMaxWidth().trackEditableFocus(),
+            )
+            if (!state.isDefaultFolder) {
                 OutlinedTextField(
-                    value = state.title,
-                    onValueChange = actions.onTitleChange,
-                    label = { Text(stringResource(Res.string.fav_folder_title_label)) },
-                    singleLine = true,
-                    // 默认收藏夹的名称是固定的,改不了;它的公开性仍然能改,所以面板照开。
-                    enabled = !state.isDefaultFolder,
+                    value = state.intro,
+                    onValueChange = actions.onIntroChange,
+                    label = { Text(stringResource(Res.string.fav_folder_intro_label)) },
+                    minLines = 2,
+                    maxLines = 4,
                     modifier = Modifier.fillMaxWidth().trackEditableFocus(),
                 )
-                if (!state.isDefaultFolder) {
-                    OutlinedTextField(
-                        value = state.intro,
-                        onValueChange = actions.onIntroChange,
-                        label = { Text(stringResource(Res.string.fav_folder_intro_label)) },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth().trackEditableFocus(),
+            }
+            Text(
+                text = stringResource(Res.string.fav_folder_privacy_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            PrivacyOption(
+                label = stringResource(Res.string.fav_folder_public),
+                selected = state.isPublic == true,
+                onSelect = { actions.onPrivacyChange(true) },
+            )
+            PrivacyOption(
+                label = stringResource(Res.string.fav_folder_private),
+                selected = state.isPublic == false,
+                onSelect = { actions.onPrivacyChange(false) },
+            )
+            Box(modifier = Modifier.fillMaxWidth().heightIn(min = ErrorSlotMinHeight)) {
+                state.error?.let {
+                    Text(
+                        text = stringResource(it),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
-                }
-                Text(
-                    text = stringResource(Res.string.fav_folder_privacy_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                PrivacyOption(
-                    label = stringResource(Res.string.fav_folder_public),
-                    selected = state.isPublic == true,
-                    onSelect = { actions.onPrivacyChange(true) },
-                )
-                PrivacyOption(
-                    label = stringResource(Res.string.fav_folder_private),
-                    selected = state.isPublic == false,
-                    onSelect = { actions.onPrivacyChange(false) },
-                )
-                Box(modifier = Modifier.fillMaxWidth().heightIn(min = ErrorSlotMinHeight)) {
-                    state.error?.let {
-                        Text(
-                            text = stringResource(it),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
                 }
             }
         }
