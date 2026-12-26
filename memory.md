@@ -36,7 +36,7 @@
 - 后续调整（19:15 版渐变在桌面几乎看不出）：自适应图标只显示中心 72×72，原渐变起止点 (0,0)→(108,108) 的两端被裁掉。收进可见区并加大色差：背景 `start(22,22)→end(86,86)`，`#2E3C78 → #4A5C92(0.46) → #9B7BE8`，柔光中心 (40,34) r58；前景 `#FFFFFF → #D3DBFF`；debug 背景 `#F5F3FF → #D9CFFF`（同样 22→86）。构建 0.0.3（versionCode 3），APK 内 `res/RV.xml` 已确认新渐变值。
 
 ## 进度条增强四件套（参考 BiliPai，2026-12-26）
-- 分支：`feat/progress-bar-enhancements`（从 `app` 切出），仅本地提交，未 merge 回 `app`、未 push。Android 端专属，桌面端、听视频页、直播、PiP 均不生效。
+- 分支：`feat/progress-bar-enhancements`（从 `app` 切出），真机测试通过后已快进合入 `app`（含修复 commit `1ffb6de`），随 **0.0.5** 正式包发布并推送 `origin/app`。Android 端专属，桌面端、听视频页、直播、PiP 均不生效。
 - 入口与默认值：设置 →「播放器外观与手势」（`SettingsSection.Gestures` → `PlayerCustomizationPage` → `GestureCustomizationCards` 底部「进度条」组，仅 `isAndroidUi` 显示）。`ProgressBarPrefs` 四个开关**默认全部关闭**，DataStore 键名与 BiliPai 一致：
   1. `progress_fine_scrubbing_enabled` 上滑精准时间轴（上滑 36dp 进精准，下滑 12dp 退出迟滞；1/4 速度与窗口；退出精准按相对锚点续滑不跳变；精准态满宽胶片带，有雪碧图铺缩略帧、无雪碧图降级精密刻度尺）
   2. `progress_peak_danmaku_enabled` 显示弹幕热度（全片 6 分钟分段弹幕算密度山脊，画在轨道与已播进度下层；QUIET/NORMAL/HOT 分档）
