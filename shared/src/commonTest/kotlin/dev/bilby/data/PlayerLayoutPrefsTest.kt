@@ -80,6 +80,7 @@ class PlayerLayoutPrefsTest {
                 PlayerPanelItem.Control(PlayerControlId.SystemStatus, showBackground = false),
                 PlayerPanelItem.Control(PlayerControlId.Pip),
                 PlayerPanelItem.Control(PlayerControlId.SleepTimer),
+                PlayerPanelItem.Control(PlayerControlId.Episodes),
                 PlayerPanelItem.Control(PlayerControlId.Settings),
             ),
             prefs.fullscreen.topBar,
@@ -506,6 +507,47 @@ class PlayerLayoutPrefsTest {
         )
         assertEquals(PlayerControlId.Share, (reordered.bottomBar[0] as PlayerPanelItem.Control).id)
     }
+
+    // 二改新增
+    @Test
+    fun v1LayoutMigratesEpisodesIntoTopBarOnceAndNeverIntoBottomBar() {
+        val legacy = PlayerLayoutPrefs.Default.copy(version = 1).let { prefs ->
+            prefs.copy(
+                fullscreen = prefs.fullscreen.copy(
+                    topBar = prefs.fullscreen.topBar.filterNot {
+                        it is PlayerPanelItem.Control && it.id == PlayerControlId.Episodes
+                    },
+                ),
+            )
+        }
+        val rawV1 = encodePlayerLayoutPrefs(legacy).replace("\"version\":2", "\"version\":1")
+        val migrated = decodePlayerLayoutPrefs(rawV1)
+        assertEquals(PLAYER_LAYOUT_PREFS_VERSION, migrated.version)
+        val ids = migrated.fullscreen.topBar.mapNotNull { (it as? PlayerPanelItem.Control)?.id }
+        assertEquals(1, ids.count { it == PlayerControlId.Episodes })
+        assertTrue(ids.indexOf(PlayerControlId.Episodes) < ids.indexOf(PlayerControlId.Settings))
+
+        // 用户在 v2 中删掉选集后，再次解码不能复活它。
+        val removed = migrated.copy(
+            fullscreen = migrated.fullscreen.copy(topBar = migrated.fullscreen.topBar.filterNot {
+                it is PlayerPanelItem.Control && it.id == PlayerControlId.Episodes
+            }),
+        )
+        val reloaded = decodePlayerLayoutPrefs(encodePlayerLayoutPrefs(removed))
+        assertFalse(reloaded.hasInFullscreenTopBar(PlayerControlId.Episodes))
+
+        // 即使配置把选集塞到底栏或内嵌顶栏，sanitize 也会清掉。
+        val misplaced = migrated.fullscreen.copy(
+            bottomBar = migrated.fullscreen.bottomBar + PlayerPanelItem.Control(PlayerControlId.Episodes),
+        ).sanitize(isFullscreen = true)
+        assertFalse(misplaced.hasInBottomBar(PlayerControlId.Episodes))
+        assertFalse(migrated.embedded.sanitize(isFullscreen = false).let { l ->
+            l.bottomBar.any { it is PlayerPanelItem.Control && it.id == PlayerControlId.Episodes }
+        })
+    }
+
+    private fun PlayerLayoutPrefs.hasInFullscreenTopBar(id: PlayerControlId): Boolean =
+        fullscreen.topBar.any { it is PlayerPanelItem.Control && it.id == id }
 
     @Test
     fun centerSlotScaleRatiosStaySubordinateAndDescending() {

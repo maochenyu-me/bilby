@@ -1183,6 +1183,8 @@
     <string name="player_custom_ctrl_subtitle">Subtitles</string>
     <string name="player_custom_ctrl_sleep_timer">Sleep timer</string>
     <string name="player_custom_ctrl_pip">Picture-in-Picture</string>
+    <string name="player_custom_ctrl_episodes">Episodes</string>
+    <string name="player_more_controls">More controls</string>
     <string name="player_custom_ctrl_listen">Listen mode</string>
     <string name="player_custom_ctrl_share">Share</string>
     <string name="player_custom_ctrl_settings">Player settings</string>

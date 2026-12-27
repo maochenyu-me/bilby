@@ -5,7 +5,8 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-const val PLAYER_LAYOUT_PREFS_VERSION = 1
+// 二改新增：v2 将选集 Episodes 纳入全屏顶栏自定义，去掉 Settings 前的硬插 topBarActions
+const val PLAYER_LAYOUT_PREFS_VERSION = 2
 const val MIN_SEEK_SECONDS = 1
 const val MAX_SEEK_SECONDS = 300
 const val DEFAULT_SEEK_SECONDS = 15
@@ -75,6 +76,7 @@ enum class PlayerControlId {
     Subtitle,
     SleepTimer,
     Pip,
+    Episodes, // 二改新增：全屏顶栏选集入口（仅顶栏，不入底栏）
     Listen,
     Share,
     Settings,
@@ -514,6 +516,7 @@ data class PlayerFormFactorLayout(
                 PlayerPanelItem.Spacer -> cleanBottom += item
                 is PlayerPanelItem.Control -> {
                     if (item.id == PlayerControlId.Back) continue
+                    if (item.id == PlayerControlId.Episodes) continue // 二改新增：选集只挂全屏顶栏
                     if (seenBars.add(item.id)) {
                         cleanBottom += item
                     }
@@ -859,6 +862,7 @@ data class PlayerLayoutPrefs(
                 c(PlayerControlId.SystemStatus, showBackground = false),
                 c(PlayerControlId.Pip),
                 c(PlayerControlId.SleepTimer),
+                c(PlayerControlId.Episodes), // 二改新增
                 c(PlayerControlId.Settings),
             ),
             bottomBar = listOf(
@@ -1000,6 +1004,24 @@ fun encodePlayerLayoutPrefs(prefs: PlayerLayoutPrefs): String =
 fun decodePlayerLayoutPrefs(raw: String?): PlayerLayoutPrefs {
     if (raw.isNullOrBlank()) return PlayerLayoutPrefs.Default
     return runCatching {
-        PlayerLayoutJson.decodeFromString(PlayerLayoutPrefs.serializer(), raw).sanitize()
+        val decoded = PlayerLayoutJson.decodeFromString(PlayerLayoutPrefs.serializer(), raw)
+        // 二改新增：v1 顶栏选集由 Settings 前的隐式插入渲染，v2 迁移为真实顶栏项（仅迁移一次，用户删掉后不再强加）
+        val migrated = if (decoded.version < 2) decoded.migrateTopBarEpisodes() else decoded
+        migrated.sanitize()
     }.getOrElse { PlayerLayoutPrefs.Default }
+}
+
+// 二改新增
+private fun PlayerLayoutPrefs.migrateTopBarEpisodes(): PlayerLayoutPrefs {
+    if (fullscreen.topBar.any { it is PlayerPanelItem.Control && it.id == PlayerControlId.Episodes }) {
+        return copy(version = PLAYER_LAYOUT_PREFS_VERSION)
+    }
+    val item = PlayerPanelItem.Control(PlayerControlId.Episodes)
+    val settingsIndex = fullscreen.topBar.indexOfFirst { it is PlayerPanelItem.Control && it.id == PlayerControlId.Settings }
+    val migratedTop = if (settingsIndex >= 0) {
+        fullscreen.topBar.toMutableList().apply { add(settingsIndex, item) }
+    } else {
+        fullscreen.topBar + item
+    }
+    return copy(version = PLAYER_LAYOUT_PREFS_VERSION, fullscreen = fullscreen.copy(topBar = migratedTop))
 }

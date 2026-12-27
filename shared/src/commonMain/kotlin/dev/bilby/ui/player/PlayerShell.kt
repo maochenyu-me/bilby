@@ -50,6 +50,8 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Opacity
@@ -60,6 +62,8 @@ import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Icon
@@ -403,8 +407,6 @@ fun PlayerShell(
     speedController: PlaybackSpeedController? = null,
     /** 是否在壳内渲染长按倍速层;竖屏单栏内嵌时由外层画在画面正下方,此处传 false。 */
     showSpeedOverlay: Boolean = true,
-    /** 全屏顶栏右端的东西。只在全屏、控件可见且未锁定时组合(顶栏本身就这样)。 */
-    topBarActions: @Composable RowScope.() -> Unit = {},
     /**
      * 内嵌时右上角的东西(视频页的分享)。**跟控件一起显隐**:画面上常驻一颗按钮,看视频时它
      * 一直压在画面的右上角。左上角的返回不走这里,见 [MediaBackButton] 为什么它常驻。
@@ -435,8 +437,10 @@ fun PlayerShell(
     onRequestDanmakuInput: (() -> Unit)? = null,
     /** 播放器面板与中央簇自定义配置。 */
     layoutPrefs: PlayerLayoutPrefs = LocalPlayerLayoutPrefs.current,
-    /** 顶栏自定义面板项的业务控件渲染器；null 时走兼容的 [topBarActions]。 */
+    /** 顶栏自定义面板项的业务控件渲染器。 */
     topBarControlRenderer: (@Composable RowScope.(PlayerPanelItem.Control) -> Unit)? = null,
+    /** 二改新增：顶栏业务控件在窄宽下被收入 ⋮ 菜单时的菜单项描述；返回 null 表示该控件保持平铺不收纳。 */
+    topBarOverflowAction: @Composable (PlayerPanelItem.Control) -> PlayerTopBarOverflowAction? = { null },
     /** 当前页已开启且有有效字幕正文:控件隐藏播放期间将位置轮询提高到 150ms,避免字幕延迟半秒或漏句。 */
     activeSubtitles: Boolean = false,
     /** 当前会话内的画面比例模式，默认保持原始比例。 */
@@ -1459,47 +1463,41 @@ fun PlayerShell(
             exit = slideOutVertically(spatialOffsetSpec) { -it / 2 } + fadeOut(effectsSpec),
             modifier = Modifier.align(Alignment.TopCenter).hoverable(controlsHover),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(listOf(ControlScrimBottom, Color.Transparent)),
-                    )
-                    .windowInsetsPadding(WindowInsets.barsAndCutout)
-                    .padding(end = Spacing.Tight, bottom = Spacing.Comfortable),
+            // 二改新增：顶栏改为按真实测量宽度排布，放不下的可收纳控件进末尾 ⋮ 菜单，不再压缩尾部按钮宽度。
+            val pipController = rememberPictureInPicture()
+            var overflowMenuOpen by remember { mutableStateOf(false) }
+            val titleIndex = activeLayout.topBar.indexOfFirst {
+                it is PlayerPanelItem.Control && it.id == PlayerControlId.Title
+            }
+            val absorbedSpacerIndex = if (
+                titleIndex >= 0 && activeLayout.topBar.getOrNull(titleIndex + 1) == PlayerPanelItem.Spacer
             ) {
-                val titleIndex = activeLayout.topBar.indexOfFirst {
-                    it is PlayerPanelItem.Control && it.id == PlayerControlId.Title
-                }
-                // Title 与紧邻其后的 Spacer 合并为单一 weight(1f)：若两者同时带 weight（哪怕 Title 用 fill=false），
-                // Row 会按权重平分剩余空间，Title 未用完的那一半不会分给 Spacer，导致右侧按钮停在 75% 处而非贴右沿。
-                val absorbedSpacerIndex = if (
-                    titleIndex >= 0 && activeLayout.topBar.getOrNull(titleIndex + 1) == PlayerPanelItem.Spacer
-                ) {
-                    titleIndex + 1
-                } else {
-                    -1
-                }
-                val hasRemainingTopSpacer = activeLayout.topBar.withIndex().any { (idx, item) ->
-                    item == PlayerPanelItem.Spacer && idx != absorbedSpacerIndex
-                }
-                var renderedLegacyActions = false
-                for ((index, item) in activeLayout.topBar.withIndex()) {
-                    when (item) {
-                        PlayerPanelItem.Spacer -> if (index != absorbedSpacerIndex) {
-                            Spacer(Modifier.weight(1f))
+                titleIndex + 1
+            } else {
+                -1
+            }
+            val hasRemainingTopSpacer = activeLayout.topBar.withIndex().any { (idx, item) ->
+                item == PlayerPanelItem.Spacer && idx != absorbedSpacerIndex
+            }
+            val topSlots = ArrayList<PlayerTopBarSlot>()
+            for ((index, item) in activeLayout.topBar.withIndex()) {
+                when (item) {
+                    PlayerPanelItem.Spacer -> if (index != absorbedSpacerIndex) {
+                        topSlots += PlayerTopBarSlot(weight = 1f, content = { Spacer(Modifier) })
+                    }
+                    is PlayerPanelItem.Control -> {
+                        val hiddenByTransport = if (item.id == PlayerControlId.PlayPause) {
+                            transportInCenter
+                        } else {
+                            (transportInCenter || transportInAnyBar) && activeLayout.center.hasControl(item.id)
                         }
-                        is PlayerPanelItem.Control -> {
-                            val hiddenByTransport = if (item.id == PlayerControlId.PlayPause) {
-                                transportInCenter
-                            } else {
-                                (transportInCenter || transportInAnyBar) && activeLayout.center.hasControl(item.id)
-                            }
-                            if (hiddenByTransport) continue
-                            when (item.id) {
-                                PlayerControlId.Back -> {
-                                    val exitFullscreenLabel = stringResource(Res.string.player_exit_fullscreen)
+                        if (hiddenByTransport) continue
+                        var slotContent: (@Composable () -> Unit)? = null
+                        var slotOverflow: PlayerTopBarOverflowAction? = null
+                        when (item.id) {
+                            PlayerControlId.Back -> {
+                                val exitFullscreenLabel = stringResource(Res.string.player_exit_fullscreen)
+                                slotContent = {
                                     PlayerTooltip(exitFullscreenLabel, shortcut = "Esc", anchorAbove = false) {
                                         PlayerIconButton(
                                             onClick = { onFullscreenChange(false) },
@@ -1509,37 +1507,47 @@ fun PlayerShell(
                                         )
                                     }
                                 }
-                                PlayerControlId.Title -> Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = FixedColors.OnMedia,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = if (hasRemainingTopSpacer) {
-                                        Modifier.widthIn(max = 360.dp)
-                                    } else {
-                                        Modifier.weight(1f)
-                                    },
-                                )
-                                PlayerControlId.SystemStatus -> PlayerStatusCluster(
-                                    status = systemStatus,
-                                    showBackground = item.showBackground,
-                                    modifier = Modifier.padding(horizontal = Spacing.Tight),
-                                )
-                                PlayerControlId.PlayPause -> ControlBarTransportCluster(
-                                    config = activeLayout.center,
-                                    isPlaying = playWhenReady,
-                                    canPrevious = scope.canPrevious,
-                                    canNext = scope.canNext,
-                                    allowSeek = gestures.seek,
-                                    onTogglePlayPause = togglePlayPause,
-                                    onPrevious = actions.seekToPrevious,
-                                    onNext = actions.seekToNext,
-                                    onSeekDeltaMillis = actions.seekByMillis,
-                                    tooltipAnchorAbove = false,
-                                )
-                                PlayerControlId.Previous -> if (scope.canPrevious || scope.canNext) {
-                                    val prevLabel = stringResource(Res.string.player_previous)
+                            }
+                            PlayerControlId.Title -> {
+                                slotContent = {
+                                    Text(
+                                        text = title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = FixedColors.OnMedia,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 360.dp),
+                                    )
+                                }
+                            }
+                            PlayerControlId.SystemStatus -> {
+                                slotContent = {
+                                    PlayerStatusCluster(
+                                        status = systemStatus,
+                                        showBackground = item.showBackground,
+                                        modifier = Modifier.padding(horizontal = Spacing.Tight),
+                                    )
+                                }
+                            }
+                            PlayerControlId.PlayPause -> {
+                                slotContent = {
+                                    ControlBarTransportCluster(
+                                        config = activeLayout.center,
+                                        isPlaying = playWhenReady,
+                                        canPrevious = scope.canPrevious,
+                                        canNext = scope.canNext,
+                                        allowSeek = gestures.seek,
+                                        onTogglePlayPause = togglePlayPause,
+                                        onPrevious = actions.seekToPrevious,
+                                        onNext = actions.seekToNext,
+                                        onSeekDeltaMillis = actions.seekByMillis,
+                                        tooltipAnchorAbove = false,
+                                    )
+                                }
+                            }
+                            PlayerControlId.Previous -> if (scope.canPrevious || scope.canNext) {
+                                val prevLabel = stringResource(Res.string.player_previous)
+                                slotContent = {
                                     PlayerTooltip(prevLabel, anchorAbove = false) {
                                         PlayerIconButton(
                                             onClick = actions.seekToPrevious,
@@ -1550,8 +1558,11 @@ fun PlayerShell(
                                         )
                                     }
                                 }
-                                PlayerControlId.Next -> if (scope.canPrevious || scope.canNext) {
-                                    val nextLabel = stringResource(Res.string.player_next)
+                                slotOverflow = PlayerTopBarOverflowAction(prevLabel, Icons.Filled.SkipPrevious, actions.seekToPrevious)
+                            }
+                            PlayerControlId.Next -> if (scope.canPrevious || scope.canNext) {
+                                val nextLabel = stringResource(Res.string.player_next)
+                                slotContent = {
                                     PlayerTooltip(nextLabel, anchorAbove = false) {
                                         PlayerIconButton(
                                             onClick = actions.seekToNext,
@@ -1562,9 +1573,12 @@ fun PlayerShell(
                                         )
                                     }
                                 }
-                                PlayerControlId.SeekBackward -> if (gestures.seek) {
-                                    val sec = layoutPrefs.seekButtonSeconds
-                                    val label = stringResource(Res.string.player_seek_backward_seconds, sec)
+                                slotOverflow = PlayerTopBarOverflowAction(nextLabel, Icons.Filled.SkipNext, actions.seekToNext)
+                            }
+                            PlayerControlId.SeekBackward -> if (gestures.seek) {
+                                val sec = layoutPrefs.seekButtonSeconds
+                                val label = stringResource(Res.string.player_seek_backward_seconds, sec)
+                                slotContent = {
                                     PlayerTooltip(label, anchorAbove = false) {
                                         PlayerIconButton(
                                             onClick = { actions.seekByMillis(-sec * 1_000L) },
@@ -1574,9 +1588,15 @@ fun PlayerShell(
                                         )
                                     }
                                 }
-                                PlayerControlId.SeekForward -> if (gestures.seek) {
-                                    val sec = layoutPrefs.seekButtonSeconds
-                                    val label = stringResource(Res.string.player_seek_forward_seconds, sec)
+                                slotOverflow = PlayerTopBarOverflowAction(
+                                    label,
+                                    Icons.Filled.FastRewind,
+                                ) { actions.seekByMillis(-sec * 1_000L) }
+                            }
+                            PlayerControlId.SeekForward -> if (gestures.seek) {
+                                val sec = layoutPrefs.seekButtonSeconds
+                                val label = stringResource(Res.string.player_seek_forward_seconds, sec)
+                                slotContent = {
                                     PlayerTooltip(label, anchorAbove = false) {
                                         PlayerIconButton(
                                             onClick = { actions.seekByMillis(sec * 1_000L) },
@@ -1586,8 +1606,14 @@ fun PlayerShell(
                                         )
                                     }
                                 }
-                                PlayerControlId.Lock -> {
-                                    val lockDescription = stringResource(if (locked) Res.string.player_unlock else Res.string.player_lock)
+                                slotOverflow = PlayerTopBarOverflowAction(
+                                    label,
+                                    Icons.Filled.FastForward,
+                                ) { actions.seekByMillis(sec * 1_000L) }
+                            }
+                            PlayerControlId.Lock -> {
+                                val lockDescription = stringResource(if (locked) Res.string.player_unlock else Res.string.player_lock)
+                                slotContent = {
                                     PlayerTooltip(lockDescription, anchorAbove = false) {
                                         PlayerIconButton(
                                             onClick = {
@@ -1603,22 +1629,88 @@ fun PlayerShell(
                                         )
                                     }
                                 }
-                                PlayerControlId.Settings -> {
-                                    if (!renderedLegacyActions) {
-                                        topBarActions()
-                                        renderedLegacyActions = true
-                                    }
-                                    topBarControlRenderer?.invoke(this, item)
+                                slotOverflow = PlayerTopBarOverflowAction(
+                                    lockDescription,
+                                    if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                ) {
+                                    onLockedChange(!locked)
                                 }
-                                else -> topBarControlRenderer?.invoke(this, item)
                             }
+                            PlayerControlId.Pip -> if (pipController.supported) {
+                                val pipLabel = stringResource(Res.string.player_pip)
+                                slotContent = {
+                                    PlayerTooltip(pipLabel, anchorAbove = false) {
+                                        PlayerIconButton(
+                                            onClick = { pipController.enter(player.videoAspect()) },
+                                            icon = Icons.Filled.PictureInPictureAlt,
+                                            contentDescription = pipLabel,
+                                            showBackground = item.showBackground,
+                                        )
+                                    }
+                                }
+                                slotOverflow = PlayerTopBarOverflowAction(
+                                    pipLabel,
+                                    Icons.Filled.PictureInPictureAlt,
+                                ) { pipController.enter(player.videoAspect()) }
+                            }
+                            else -> {
+                                val renderer = topBarControlRenderer
+                                if (renderer != null) {
+                                    slotContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) { renderer(item) }
+                                    }
+                                    slotOverflow = topBarOverflowAction(item)
+                                }
+                            }
+                        }
+                        if (slotContent != null) {
+                            topSlots += PlayerTopBarSlot(
+                                weight = if (item.id == PlayerControlId.Title && !hasRemainingTopSpacer) 1f else 0f,
+                                overflow = slotOverflow,
+                                content = slotContent!!,
+                            )
                         }
                     }
                 }
-                if (!renderedLegacyActions) {
-                    topBarActions()
-                }
             }
+            PlayerTopBarLayout(
+                slots = topSlots,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(listOf(ControlScrimBottom, Color.Transparent)),
+                    )
+                    .windowInsetsPadding(WindowInsets.barsAndCutout)
+                    .padding(end = Spacing.Tight, bottom = Spacing.Comfortable),
+                overflowButton = { overflowIndices ->
+                    val moreLabel = stringResource(Res.string.player_more_controls)
+                    Box {
+                        PlayerTooltip(moreLabel, anchorAbove = false) {
+                            PlayerIconButton(
+                                onClick = { overflowMenuOpen = true },
+                                icon = Icons.Filled.MoreVert,
+                                contentDescription = moreLabel,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = overflowMenuOpen,
+                            onDismissRequest = { overflowMenuOpen = false },
+                        ) {
+                            for (overflowIdx in overflowIndices) {
+                                val action = topSlots.getOrNull(overflowIdx)?.overflow ?: continue
+                                DropdownMenuItem(
+                                    text = { Text(action.label) },
+                                    leadingIcon = { Icon(action.icon, contentDescription = null) },
+                                    onClick = {
+                                        overflowMenuOpen = false
+                                        action.onClick()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
         }
 
         // 内嵌时的右上角。和全屏顶栏同一套进出,只是没有那条渐变底:内嵌态的渐变是上面那条

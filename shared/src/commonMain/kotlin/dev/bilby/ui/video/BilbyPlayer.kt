@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.GraphicEq
@@ -65,6 +68,7 @@ import dev.bilby.stringResource
 import dev.bilby.formatDurationMillis
 import dev.bilby.ui.barsAndCutout
 import dev.bilby.ui.components.LocalPointerSource
+import dev.bilby.ui.components.BilbyIcons
 import dev.bilby.ui.player.ControlBarDanmaku
 import dev.bilby.ui.player.ControlBarDanmakuField
 import dev.bilby.ui.player.ControlBarPlayButton
@@ -80,6 +84,7 @@ import dev.bilby.ui.player.PlaybackSpeedController
 import dev.bilby.ui.player.PlayerGestureOptions
 import dev.bilby.ui.player.playerControlBar
 import dev.bilby.ui.player.PlayerIconButton
+import dev.bilby.ui.player.PlayerTopBarOverflowAction
 import dev.bilby.ui.player.HudSpecularBorderColor
 import dev.bilby.ui.player.HudSpecularBorderWidth
 import androidx.compose.foundation.layout.Spacer
@@ -257,8 +262,8 @@ fun BilbyPlayer(
     modifier: Modifier = Modifier,
     /** 只在全屏时显示。竖屏下标题就在播放器正下方,再印一遍是多余的。 */
     title: String = "",
-    /** 全屏顶栏右端的东西,现在是切集入口。见 [PlayerShell] 的同名参数。 */
-    topBarActions: @Composable RowScope.() -> Unit = {},
+    /** 二改新增：全屏顶栏选集按钮点击回调；null 或选集不在布局顶栏时由自定义配置决定显隐。 */
+    onEpisodesClick: (() -> Unit)? = null,
     /** 内嵌时右上角的东西,现在是分享。见 [PlayerShell] 的同名参数。 */
     embeddedTopActions: @Composable RowScope.() -> Unit = {},
     /** 窗口在画中画里。见 [PlayerShell] 的同名参数;弹幕画不画看 [DanmakuPrefs.inPip]。 */
@@ -318,10 +323,69 @@ fun BilbyPlayer(
         showSpeedOverlay = showSpeedOverlay,
         gestures = gestures,
         layoutPrefs = layoutPrefs,
-        topBarActions = topBarActions,
+        // 二改新增：顶栏业务控件收入 ⋮ 菜单时的描述（返回 null 的控件如音量滑条保持平铺不收纳）
+        topBarOverflowAction = { control ->
+            when (control.id) {
+                // 播放设置固定在顶栏平铺，不进 ⋮ 菜单，保证一键可达且不被收纳挤压。
+                PlayerControlId.DanmakuToggle -> PlayerTopBarOverflowAction(
+                    stringResource(if (danmakuPrefs.enabled) Res.string.danmaku_hide else Res.string.danmaku_show),
+                    if (danmakuPrefs.enabled) BilbyIcons.Danmaku else BilbyIcons.DanmakuOff,
+                ) { danmakuEditor?.setEnabled(!danmakuPrefs.enabled) }
+                PlayerControlId.Speed -> PlayerTopBarOverflowAction(
+                    stringResource(Res.string.player_speed),
+                    Icons.Filled.Speed,
+                ) {
+                    settingsOnly = PlayerSettingsSection.Speed
+                    settingsOpen = true
+                }
+                PlayerControlId.Quality -> if (qualities.size > 1) {
+                    PlayerTopBarOverflowAction(stringResource(Res.string.player_quality), Icons.Filled.HighQuality) {
+                        settingsOnly = PlayerSettingsSection.Quality
+                        settingsOpen = true
+                    }
+                } else null
+                PlayerControlId.Audio -> if (currentAudio != null && audioOptions.size > 1) {
+                    PlayerTopBarOverflowAction(stringResource(Res.string.player_audio_quality), Icons.Filled.GraphicEq) {
+                        settingsOnly = PlayerSettingsSection.Audio
+                        settingsOpen = true
+                    }
+                } else null
+                PlayerControlId.Subtitle -> if (subtitleTracks.isNotEmpty()) {
+                    PlayerTopBarOverflowAction(stringResource(Res.string.player_subtitle), Icons.Filled.Subtitles) {
+                        settingsOnly = PlayerSettingsSection.Subtitle
+                        settingsOpen = true
+                    }
+                } else null
+                PlayerControlId.SleepTimer -> if (onSleepTimer != null) {
+                    PlayerTopBarOverflowAction(stringResource(Res.string.sleep_timer_off), Icons.Filled.Bedtime) {
+                        settingsOnly = PlayerSettingsSection.SleepTimer
+                        settingsOpen = true
+                    }
+                } else null
+                PlayerControlId.Episodes -> onEpisodesClick?.let { openEpisodes ->
+                    PlayerTopBarOverflowAction(stringResource(Res.string.video_episodes), Icons.AutoMirrored.Filled.PlaylistPlay, openEpisodes)
+                }
+                PlayerControlId.Fullscreen -> PlayerTopBarOverflowAction(
+                    stringResource(if (isFullscreen) Res.string.player_exit_fullscreen else Res.string.player_fullscreen),
+                    if (isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                ) { onFullscreenChange(!isFullscreen) }
+                else -> null
+            }
+        },
         topBarControlRenderer = { control ->
             val showBg = control.showBackground
             when (control.id) {
+                PlayerControlId.Episodes -> onEpisodesClick?.let { openEpisodes ->
+                    val label = stringResource(Res.string.video_episodes)
+                    PlayerTooltip(label, anchorAbove = false) {
+                        PlayerIconButton(
+                            onClick = openEpisodes,
+                            icon = Icons.AutoMirrored.Filled.PlaylistPlay,
+                            contentDescription = label,
+                            showBackground = showBg,
+                        )
+                    }
+                }
                 PlayerControlId.Settings -> PlayerSettingsButton(showBackground = showBg) {
                     settingsOnly = null
                     settingsOpen = true
