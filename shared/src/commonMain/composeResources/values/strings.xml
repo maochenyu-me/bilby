@@ -1246,6 +1246,8 @@
     <string name="player_custom_ctrl_subtitle">字幕</string>
     <string name="player_custom_ctrl_sleep_timer">定时关闭</string>
     <string name="player_custom_ctrl_pip">画中画</string>
+    <string name="player_custom_ctrl_episodes">选集</string>
+    <string name="player_more_controls">更多控制</string>
     <string name="player_custom_ctrl_listen">听视频</string>
     <string name="player_custom_ctrl_share">分享</string>
     <string name="player_custom_ctrl_settings">播放设置</string>

@@ -69,7 +69,6 @@ import dev.bilby.stringResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import dev.bilby.BiliLog
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -1103,30 +1102,11 @@ fun VideoScreen(
                         null
                     },
                     onRequestExternalDanmakuInput = openDanmakuInput,
-                    topBarActions = {
-                        // 画中画也在全屏顶栏上:它只从按钮进(见 PictureInPicture),全屏时
-                        // 没有这一颗就得先退出全屏。
-                        if (pip.supported) {
-                            val pipLabel = stringResource(Res.string.player_pip)
-                            PlayerTooltip(pipLabel, anchorAbove = false) {
-                                PlayerIconButton(
-                                    onClick = { pip.enter(active.videoAspect()) },
-                                    icon = Icons.Filled.PictureInPictureAlt,
-                                    contentDescription = pipLabel,
-                                )
-                            }
-                        }
-                        // 没有可切的东西就不给入口:单条队列的单 P 视频点开只有它自己。
-                        if (episodeRows.hasSomethingToSwitch()) {
-                            val episodesLabel = stringResource(Res.string.video_episodes)
-                            PlayerTooltip(episodesLabel, anchorAbove = false) {
-                                PlayerIconButton(
-                                    onClick = { episodePanelOpen = true },
-                                    icon = Icons.AutoMirrored.Filled.PlaylistPlay,
-                                    contentDescription = episodesLabel,
-                                )
-                            }
-                        }
+                    // 二改新增：小窗与选集改由顶栏自定义项 PlayerControlId.Pip / Episodes 驱动，去掉 Settings 前硬插。
+                    onEpisodesClick = if (episodeRows.hasSomethingToSwitch()) {
+                        ({ episodePanelOpen = true })
+                    } else {
+                        null
                     },
                     embeddedTopActions = {
                         // 画中画在分享左边:它和分享一样是"把这条视频带到别处"的动作,而不是

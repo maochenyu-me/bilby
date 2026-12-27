@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
@@ -560,6 +561,7 @@ fun PlayerCustomizationPage(
                     PlayerControlId.Title,
                     PlayerControlId.SystemStatus,
                     PlayerControlId.Lock,
+                    PlayerControlId.Episodes, // 二改新增：选集归入全屏顶栏快捷添加
                 )
             ) {
                 PlayerBarSlot.Top
@@ -2650,7 +2652,7 @@ private fun ControlPaletteTray(
         PlayerControlId.entries.filter { id ->
             val allowed = when (id) {
                 PlayerControlId.Back -> false
-                PlayerControlId.Title, PlayerControlId.SystemStatus, PlayerControlId.Lock -> isFullscreen
+                PlayerControlId.Title, PlayerControlId.SystemStatus, PlayerControlId.Lock, PlayerControlId.Episodes -> isFullscreen
                 else -> true
             }
             allowed && !layout.hasInTopBar(id) && !layout.hasInBottomBar(id)
@@ -3490,7 +3492,8 @@ private fun SelectionInspectorStrip(
                     !(layoutMode.isFullscreen && selection.bar == PlayerBarSlot.Top && selection.index <= 1)
                 val canMoveRight = selection.index < items.lastIndex &&
                     !(layoutMode.isFullscreen && selection.bar == PlayerBarSlot.Top && selection.index == 0)
-                val canMoveOtherBar = item !is PlayerPanelItem.Control || item.id != PlayerControlId.Back
+                val canMoveOtherBar = item !is PlayerPanelItem.Control ||
+                    (item.id != PlayerControlId.Back && item.id != PlayerControlId.Episodes) // 二改新增：选集仅限顶栏
                 val canRemove = layout.canRemoveBarItem(selection.bar, selection.index, layoutMode.isFullscreen)
                 val supportsBg = item is PlayerPanelItem.Control && supportsBackgroundToggle(item.id)
 
@@ -4443,6 +4446,7 @@ private fun controlLabel(id: PlayerControlId): String = stringResource(
         PlayerControlId.Subtitle -> Res.string.player_custom_ctrl_subtitle
         PlayerControlId.SleepTimer -> Res.string.player_custom_ctrl_sleep_timer
         PlayerControlId.Pip -> Res.string.player_custom_ctrl_pip
+        PlayerControlId.Episodes -> Res.string.player_custom_ctrl_episodes
         PlayerControlId.Listen -> Res.string.player_custom_ctrl_listen
         PlayerControlId.Share -> Res.string.player_custom_ctrl_share
         PlayerControlId.Settings -> Res.string.player_custom_ctrl_settings
@@ -4470,6 +4474,7 @@ private fun controlIcon(id: PlayerControlId, isFullscreen: Boolean): ImageVector
     PlayerControlId.Subtitle -> Icons.Filled.Subtitles
     PlayerControlId.SleepTimer -> Icons.Filled.Bedtime
     PlayerControlId.Pip -> Icons.Filled.PictureInPictureAlt
+    PlayerControlId.Episodes -> Icons.AutoMirrored.Filled.PlaylistPlay
     PlayerControlId.Listen -> Icons.Filled.Headphones
     PlayerControlId.Share -> Icons.Filled.Share
     PlayerControlId.Settings -> Icons.Filled.Tune

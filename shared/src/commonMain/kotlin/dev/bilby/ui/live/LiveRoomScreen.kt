@@ -72,6 +72,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.material.icons.filled.Headset
 import androidx.compose.material.icons.filled.HeadsetOff
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Edit
@@ -212,6 +214,7 @@ import dev.bilby.ui.player.PlaybackFailure
 import dev.bilby.ui.player.PlayerDanmakuLayer
 import dev.bilby.ui.player.PlayerGestureOptions
 import dev.bilby.ui.player.PlayerShell
+import dev.bilby.ui.player.PlayerTopBarOverflowAction
 import dev.bilby.ui.player.PlayerVolumeControl
 import dev.bilby.ui.player.PlayerIconButton
 import dev.bilby.ui.player.FullscreenButton
@@ -374,18 +377,19 @@ fun LiveRoomScreen(
                             runCatching { bottomDanmakuFocusRequester.requestFocus() }
                         }
                     },
-                    // 全屏顶栏同样给画中画,理由同播放页:它只从按钮进。
+                    // 二改新增：全屏小窗改由布局顶栏的 PlayerControlId.Pip 槽位渲染，不再硬插在设置前。
                     layoutPrefs = LocalPlayerLayoutPrefs.current,
-                    topBarActions = {
-                        if (pip.supported) {
-                            val pipLabel = stringResource(Res.string.player_pip)
-                            PlayerTooltip(pipLabel, anchorAbove = false) {
-                                PlayerIconButton(
-                                    onClick = { pip.enter(player.videoAspect()) },
-                                    icon = Icons.Filled.PictureInPictureAlt,
-                                    contentDescription = pipLabel,
-                                )
-                            }
+                    topBarOverflowAction = { control ->
+                        when (control.id) {
+                            PlayerControlId.DanmakuToggle -> PlayerTopBarOverflowAction(
+                                stringResource(if (danmakuPrefs.enabled) Res.string.danmaku_hide else Res.string.danmaku_show),
+                                if (danmakuPrefs.enabled) BilbyIcons.Danmaku else BilbyIcons.DanmakuOff,
+                            ) { danmakuEditor.setEnabled(!danmakuPrefs.enabled) }
+                            PlayerControlId.Fullscreen -> PlayerTopBarOverflowAction(
+                                stringResource(if (fullscreen) Res.string.player_exit_fullscreen else Res.string.player_fullscreen),
+                                if (fullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                            ) { fullscreen = !fullscreen }
+                            else -> null
                         }
                     },
                     topBarControlRenderer = { control ->
