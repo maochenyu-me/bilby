@@ -354,6 +354,23 @@
     <string name="player_progress">Playback progress</string>
     <string name="player_subtitle">Subtitles</string>
     <string name="player_subtitle_off">Subtitles off</string>
+    <!-- 二改新增：听视频手动 LRC 歌词 -->
+    <string name="listen_lrc_choose">Choose local LRC file</string>
+    <string name="listen_lrc_remove">Remove local LRC</string>
+    <string name="listen_lrc_source">Local LRC</string>
+    <string name="listen_lrc_remove_confirm">Remove local LRC</string>
+    <string name="listen_lrc_remove_message">The local lyrics for this part will be removed: %1$s.</string>
+    <string name="listen_lrc_error_empty">The LRC file is empty.</string>
+    <string name="listen_lrc_error_too_large">The LRC file is too large to read.</string>
+    <string name="listen_lrc_error_no_timed_lines">No timed lyric lines were found.</string>
+    <string name="listen_lrc_error_no_lyrics">The LRC file has no lyric text to display.</string>
+    <string name="listen_lrc_error_invalid_encoding">The LRC file encoding could not be recognized.</string>
+    <string name="listen_lrc_error_read">The selected file could not be read.</string>
+    <string name="listen_lrc_error_save">Failed to save the local LRC.</string>
+    <string name="listen_lrc_saved">Local LRC saved</string>
+    <string name="listen_lrc_removed">Local LRC removed</string>
+    <string name="listen_lrc_mode_lyrics">Show lyrics</string>
+    <string name="listen_lrc_mode_cover">Show cover</string>
     <string name="settings_subtitle_font_scale">Subtitle size</string>
     <string name="settings_subtitle_bg_alpha">Background opacity</string>
     <string name="settings_subtitle_bottom_offset">Bottom offset</string>

@@ -15,6 +15,7 @@ import dev.bilby.data.DynamicRepository
 import dev.bilby.data.FingerprintStore
 import dev.bilby.danmaku.DanmakuRepository
 import dev.bilby.data.CollectionProgressStore
+import dev.bilby.data.LocalLrcStore
 import dev.bilby.data.CommentRepository
 import dev.bilby.data.EmoteRepository
 import dev.bilby.data.FavRepository
@@ -175,6 +176,14 @@ class AppContainer(
     val toViewRepository: ToViewRepository by lazy { ToViewRepository(biliClient) }
 
     val historyRepository: HistoryRepository by lazy { HistoryRepository(biliClient) }
+
+    /** 二改新增：听视频手动 LRC 歌词存储，按 bvid + cid 独立 JSON 落盘，不碰 Room 缓存库。 */
+    val localLrcStore: LocalLrcStore by lazy {
+        LocalLrcStore(
+            file = java.io.File(platform.filesDir, "local-lrc.json"),
+            json = json,
+        )
+    }
 
     /** 合集与系列观看进度独立 JSON 存储，脱离 Room 破坏性迁移生命周期。 */
     val collectionProgressStore: CollectionProgressStore by lazy {

@@ -6,6 +6,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
@@ -35,8 +36,24 @@ fun SubtitleTrackMenu(
     tracks: List<SubtitleTrack>,
     currentLan: String,
     onSelect: (String) -> Unit,
+    // 二改新增：听视频的本地 LRC 入口；默认关闭，看视频页菜单行为不变。
+    localLrcEnabled: Boolean = false,
+    localLrcSelected: Boolean = false,
+    localLrcVisible: Boolean = false,
+    localLrcFileName: String = "",
+    onPickLocalLrc: (() -> Unit)? = null,
+    onRemoveLocalLrc: (() -> Unit)? = null,
+    onShowLocalLrc: (() -> Unit)? = null,
 ) {
-    val totalCount = 1 + tracks.size
+    val hasLocalLrc = localLrcEnabled && onPickLocalLrc != null
+    val hasLocalRemove = localLrcEnabled && localLrcSelected && onRemoveLocalLrc != null
+    val hasLocalModeToggle = localLrcEnabled && localLrcSelected && onShowLocalLrc != null
+    val hasSubtitleSection = tracks.isNotEmpty()
+    val totalCount = 1 + tracks.size + if (hasLocalLrc) {
+        1 + (if (hasLocalModeToggle) 1 else 0) + (if (hasLocalRemove) 1 else 0)
+    } else {
+        0
+    }
     DesktopMenuMotionTheme {
         DropdownMenu(
             expanded = expanded,
@@ -44,23 +61,72 @@ fun SubtitleTrackMenu(
             shape = MenuDefaults.shape,
             containerColor = MenuDefaults.containerColor,
         ) {
-            val offSelected = currentLan.isEmpty()
-            DropdownMenuItem(
-                onClick = { onDismissRequest(); onSelect("") },
-                text = { Text(stringResource(Res.string.player_subtitle_off)) },
-                shape = menuItemShape(0, totalCount),
-                trailingContent = if (offSelected) menuSelectedMark else null,
-                modifier = Modifier.selectedSemantics(offSelected),
-            )
-            tracks.forEachIndexed { index, track ->
-                val trackSelected = track.lan == currentLan
+            if (hasSubtitleSection) {
+                val offSelected = !localLrcSelected && currentLan.isEmpty()
                 DropdownMenuItem(
-                    onClick = { onDismissRequest(); onSelect(track.lan) },
-                    text = { Text(track.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    shape = menuItemShape(index + 1, totalCount),
-                    trailingContent = if (trackSelected) menuSelectedMark else null,
-                    modifier = Modifier.selectedSemantics(trackSelected),
+                    onClick = { onDismissRequest(); onSelect("") },
+                    text = { Text(stringResource(Res.string.player_subtitle_off)) },
+                    shape = menuItemShape(0, totalCount),
+                    trailingContent = if (offSelected) menuSelectedMark else null,
+                    modifier = Modifier.selectedSemantics(offSelected),
                 )
+                tracks.forEachIndexed { index, track ->
+                    val trackSelected = !localLrcSelected && track.lan == currentLan
+                    DropdownMenuItem(
+                        onClick = { onDismissRequest(); onSelect(track.lan) },
+                        text = { Text(track.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        shape = menuItemShape(index + 1, totalCount),
+                        trailingContent = if (trackSelected) menuSelectedMark else null,
+                        modifier = Modifier.selectedSemantics(trackSelected),
+                    )
+                }
+            }
+            if (hasLocalLrc) {
+                if (hasSubtitleSection) {
+                    HorizontalDivider()
+                }
+                val index = 1 + tracks.size
+                DropdownMenuItem(
+                    onClick = { onDismissRequest(); onPickLocalLrc!!() },
+                    text = { Text(stringResource(Res.string.listen_lrc_choose)) },
+                    shape = menuItemShape(index, totalCount),
+                    trailingContent = if (localLrcSelected && localLrcFileName.isNotBlank()) {
+                        {
+                            Text(
+                                text = localLrcFileName,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = if (localLrcSelected) Modifier.selectedSemantics(true) else Modifier,
+                )
+                if (hasLocalModeToggle) {
+                    val localItemIndex = index + 1
+                    DropdownMenuItem(
+                        onClick = { onDismissRequest(); onShowLocalLrc!!() },
+                        text = {
+                            Text(
+                                stringResource(
+                                    if (localLrcVisible) Res.string.listen_lrc_mode_cover else Res.string.listen_lrc_mode_lyrics,
+                                ),
+                            )
+                        },
+                        shape = menuItemShape(localItemIndex, totalCount),
+                    )
+                }
+                if (hasLocalRemove) {
+                    val removeIndex = index + (if (hasLocalModeToggle) 2 else 1)
+                    DropdownMenuItem(
+                        onClick = { onDismissRequest(); onRemoveLocalLrc!!() },
+                        text = { Text(stringResource(Res.string.listen_lrc_remove)) },
+                        shape = menuItemShape(removeIndex, totalCount),
+                    )
+                }
             }
         }
     }

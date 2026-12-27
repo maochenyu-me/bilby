@@ -5470,6 +5470,7 @@ private fun VideoPane(
                     container.offlineStore,
                     container.platform.playback,
                     container.persistScope,
+                    container.localLrcStore,
                 )
             }
         },
@@ -5493,6 +5494,8 @@ private fun VideoPane(
     val subtitleTracks by vm.subtitleTracks.collectAsStateWithLifecycle()
     val subtitleLan by vm.subtitleLan.collectAsStateWithLifecycle()
     val subtitleCues by vm.subtitleCues.collectAsStateWithLifecycle()
+    val localLrc by vm.localLrc.collectAsStateWithLifecycle()
+    val localLrcCid by vm.localLrcCid.collectAsStateWithLifecycle()
     val subtitlePrefs by vm.subtitlePrefs.collectAsStateWithLifecycle()
     val audioEnhancePrefs by vm.audioEnhancePrefs.collectAsStateWithLifecycle()
     val danmakuPrefs by vm.danmakuPrefs.collectAsStateWithLifecycle()
@@ -5583,6 +5586,12 @@ private fun VideoPane(
         subtitleLan = subtitleLan,
         subtitleCues = subtitleCues,
         onSelectSubtitle = vm::selectSubtitle,
+        localLrc = localLrc,
+        localLrcEnabled = container.platform.localLrcAvailable,
+        localLrcBvid = bvid,
+        localLrcCid = localLrcCid,
+        persistLocalLrc = vm::persistLocalLrc,
+        removeLocalLrc = vm::removeLocalLrc,
         subtitlePrefs = subtitlePrefs,
         subtitleEditor = vm.subtitleEditor,
         audioEnhancePrefs = audioEnhancePrefs,

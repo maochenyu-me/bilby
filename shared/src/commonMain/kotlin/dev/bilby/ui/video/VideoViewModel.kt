@@ -35,6 +35,11 @@ import dev.bilby.data.SponsorBlockRepository
 import dev.bilby.data.FollowState
 import dev.bilby.data.RelationRepository
 import dev.bilby.data.SubtitleRepository
+import dev.bilby.data.LocalLrcEntry
+import dev.bilby.ui.LocalLrcPick
+import dev.bilby.data.LocalLrcStore
+import dev.bilby.data.LrcKey
+import dev.bilby.data.LrcLyrics
 import dev.bilby.data.ToViewRepository
 import dev.bilby.data.SponsorSegment
 import dev.bilby.player.SubtitleCue
@@ -50,6 +55,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import dev.bilby.data.FavFolder
@@ -155,6 +161,7 @@ class VideoViewModel(
     private val offlineStore: OfflineStore,
     private val playback: PlaybackHost,
     private val persistScope: CoroutineScope,
+    private val localLrcStore: LocalLrcStore,
 ) : ViewModel() {
 
     /**
@@ -412,6 +419,12 @@ class VideoViewModel(
 
     private val _subtitleCues = MutableStateFlow<List<SubtitleCue>>(emptyList())
     val subtitleCues: StateFlow<List<SubtitleCue>> = _subtitleCues.asStateFlow()
+
+    /** 二改新增：当前视频分 P 的手动 LRC；按 bvid + cid 隔离，切 P 由 store 的 entries 重新映射。 */
+    private val _localLrc = MutableStateFlow<LocalLrcEntry?>(null)
+    val localLrc: StateFlow<LocalLrcEntry?> = _localLrc.asStateFlow()
+    private val _localLrcCid = MutableStateFlow(0L)
+    val localLrcCid: StateFlow<Long> = _localLrcCid.asStateFlow()
 
     /**
      * 弹幕设置整体透出,不拆成一条一条的 StateFlow。
@@ -672,6 +685,8 @@ class VideoViewModel(
         _sponsorSegments.value = emptyList()
         _subtitleTracks.value = emptyList()
         _subtitleCues.value = emptyList()
+        _localLrc.value = null
+        _localLrcCid.value = 0L
         _danmakuPool.value = emptyList()
         _specialDanmakuPool.value = emptyList()
         _danmakuVotes.value = emptyList()
@@ -701,6 +716,40 @@ class VideoViewModel(
         observePlaybackPosition(target)
         observeDanmakuCid(target)
         observeSubtitleTracks(target)
+        observeLocalLrc(target)
+    }
+
+    /** 二改新增：监听本地 LRC 存储和当前 cid，同一分 P 的手动歌词独立于 B 站字幕状态。 */
+    private fun observeLocalLrc(target: String) = videoScope.launch {
+        localLrcStore.ensureLoaded()
+        combine(
+            localLrcStore.entries,
+            playback.state.map { it.cidOf(target) }.distinctUntilChanged(),
+        ) { entries, cid ->
+            val entry = entries[LrcKey(target, cid)]?.takeIf { it.hasLyrics }
+            LocalLrcState(cid, entry)
+        }.collect { state ->
+            _localLrcCid.value = state.cid
+            _localLrc.value = state.entry
+        }
+    }
+
+    private data class LocalLrcState(val cid: Long, val entry: LocalLrcEntry?)
+
+    /** 二改新增：歌词保存/移除走本地 JSON 文件，不触碰 Room；调用方在后台协程里等待完成。 */
+    suspend fun persistLocalLrc(
+        bvid: String,
+        cid: Long,
+        pick: LocalLrcPick,
+        lyrics: LrcLyrics,
+    ): Boolean {
+        if (bvid != this.bvid || cid <= 0L) return false
+        return localLrcStore.save(bvid, cid, pick.fileName, pick.bytes, lyrics)
+    }
+
+    suspend fun removeLocalLrc(bvid: String, cid: Long): Boolean {
+        if (bvid != this.bvid || cid <= 0L) return false
+        return localLrcStore.remove(bvid, cid)
     }
 
     /** 迟到的写结果只有在代数没变时才准落回页面,理由见 [generation]。 */
