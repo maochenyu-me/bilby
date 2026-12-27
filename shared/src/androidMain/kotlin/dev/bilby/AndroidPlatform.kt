@@ -20,6 +20,8 @@ class AndroidPlatform(context: Context) : Platform {
 
     override val filesDir: File get() = appContext.filesDir
 
+    override val localLrcAvailable: Boolean = true
+
     /** 与 `preferencesDataStore(name)` 委托的位置相同,升级前的凭据原地可读。 */
     override val preferencesDir: File get() = File(appContext.filesDir, "datastore")
 

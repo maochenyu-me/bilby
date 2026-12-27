@@ -17,6 +17,9 @@ interface Platform {
     /** 应用私有的数据目录。放待补发的心跳这类不属于缓存的记录。 */
     val filesDir: File
 
+    /** 是否提供系统文件选择器来导入本地 LRC 歌词；桌面端没有此入口。 */
+    val localLrcAvailable: Boolean get() = false
+
     /** DataStore 文件所在目录,见 [dev.bilby.data.preferencesStore]。 */
     val preferencesDir: File
 

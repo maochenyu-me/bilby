@@ -415,6 +415,23 @@
     <string name="player_progress">播放进度</string>
     <string name="player_subtitle">字幕</string>
     <string name="player_subtitle_off">关闭字幕</string>
+    <!-- 二改新增：听视频手动 LRC 歌词 -->
+    <string name="listen_lrc_choose">选择本地 LRC 文件</string>
+    <string name="listen_lrc_remove">移除本地 LRC</string>
+    <string name="listen_lrc_source">本地 LRC</string>
+    <string name="listen_lrc_remove_confirm">移除本地 LRC</string>
+    <string name="listen_lrc_remove_message">将移除当前分 P 的本地歌词：%1$s。</string>
+    <string name="listen_lrc_error_empty">LRC 文件内容为空。</string>
+    <string name="listen_lrc_error_too_large">LRC 文件过大，无法读取。</string>
+    <string name="listen_lrc_error_no_timed_lines">未找到带时间标签的歌词行。</string>
+    <string name="listen_lrc_error_no_lyrics">LRC 文件中没有可显示的歌词正文。</string>
+    <string name="listen_lrc_error_invalid_encoding">无法识别 LRC 文件编码。</string>
+    <string name="listen_lrc_error_read">无法读取所选文件。</string>
+    <string name="listen_lrc_error_save">保存本地 LRC 失败。</string>
+    <string name="listen_lrc_saved">已保存本地 LRC</string>
+    <string name="listen_lrc_removed">已移除本地 LRC</string>
+    <string name="listen_lrc_mode_lyrics">显示歌词</string>
+    <string name="listen_lrc_mode_cover">显示封面</string>
     <string name="settings_subtitle_font_scale">字幕字号</string>
     <string name="settings_subtitle_bg_alpha">背景不透明度</string>
     <string name="settings_subtitle_bottom_offset">底部抬高</string>

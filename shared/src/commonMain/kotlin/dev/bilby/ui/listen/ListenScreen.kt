@@ -45,6 +45,17 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
+import dev.bilby.data.LocalLrcEntry
+import dev.bilby.data.LrcDecoder
+import dev.bilby.data.LrcDecodeResult
+import dev.bilby.data.LrcParseError
+import dev.bilby.data.LrcParseResult
+import dev.bilby.data.LrcLyrics
+import dev.bilby.data.LrcParser
+import dev.bilby.ui.LocalLrcPick
+import dev.bilby.ui.LocalLrcPicker
+import dev.bilby.ui.rememberLocalLrcPicker
+import org.jetbrains.compose.resources.StringResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Comment
@@ -134,6 +145,9 @@ import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -254,6 +268,7 @@ import dev.bilby.ui.theme.tabular
 import dev.bilby.ui.video.PlayerSettingsSection
 import kotlin.math.exp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -308,6 +323,9 @@ private val QueuePaneWidth = 400.dp
  * 100ms 对最短也有一两秒的句子够用,不需要拉到帧级——帧级驱动是弹幕那种场景才要的。
  */
 private const val LyricsPollIntervalMillis = 100L
+
+/** 手动滑动歌词后暂停自动跟随的时长。 */
+private const val LyricsUserScrollIdleMillis = 3_000L
 
 /**
  * 唱片下面那个大数字:放到哪了。**这一页没有画面,除了唱片之外能看的就是这个数。**
@@ -610,6 +628,13 @@ fun ListenScreen(
     subtitleCues: List<SubtitleCue> = emptyList(),
     /** 这条视频的评论区,和简介/评论的评论页是同一份(见 VideoScreen 的 commentsPane)。 */
     comments: (@Composable (Modifier) -> Unit)? = null,
+    // 二改新增：听视频手动 LRC 歌词（Android 提供，桌面端 localLrcEnabled=false 不改变现有行为）。
+    localLrc: LocalLrcEntry? = null,
+    localLrcEnabled: Boolean = false,
+    localLrcBvid: String = "",
+    localLrcCid: Long = 0L,
+    persistLocalLrc: (suspend (bvid: String, cid: Long, pick: LocalLrcPick, lyrics: LrcLyrics) -> Boolean)? = null,
+    removeLocalLrc: (suspend (bvid: String, cid: Long) -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
     val progress = remember { ListenProgressState() }
@@ -742,10 +767,12 @@ fun ListenScreen(
         progress.scrubCancelArmed = false
         if (resumeAfterDrag) player?.play()
     }
-
-    // **歌词是这一页的一个状态,不是另一页;而且这个状态是推导出来的,不另存一份。**
-    // 入口只有唱片右上角那个字幕按钮:选中一条轨就进歌词,选「无字幕」就回唱片。
-    val showLyrics = subtitleLan.isNotEmpty() && subtitleCues.isNotEmpty()
+    // 二改新增：听视频本地 LRC 选择、确认与提示状态；桌面端 localLrcEnabled=false 时不会触发。
+    var pendingRemoveLocalLrc by remember { mutableStateOf(false) }
+    var localLrcMessage by remember { mutableStateOf<LocalLrcMessage?>(null) }
+    val localLrcPickerRef = remember { mutableStateOf<LocalLrcPicker?>(null) }
+    val localLrcScope = rememberCoroutineScope()
+    val localLrcMessageHost = remember { SnackbarHostState() }
     val editableFocus = LocalEditableFocusTracker.current
     val listenFocusRequester = remember { FocusRequester() }
     LaunchedEffect(player) {
@@ -809,6 +836,14 @@ fun ListenScreen(
         .focusRequester(listenFocusRequester)
         .focusable()
 
+    val hasLocalLyrics = localLrc?.hasLyrics == true
+    var localLyricsVisible by remember(hasLocalLyrics, localLrc?.fileName, localLrc?.savedAtMillis) {
+        mutableStateOf(false)
+    }
+    val isLocalLyricsShown = hasLocalLyrics && localLyricsVisible
+    val showLyrics = isLocalLyricsShown || (!hasLocalLyrics && subtitleLan.isNotEmpty() && subtitleCues.isNotEmpty())
+    val lyricsCues = if (isLocalLyricsShown) localLrc!!.lyrics.cues else subtitleCues
+
     // **两个模式的顶栏不一样,因为它们缺的东西不一样。**
     //
     // 唱片模式只要一个退出按钮:那一屏自己说明了在干什么(一张转着的唱片),在听哪一条也
@@ -858,12 +893,28 @@ fun ListenScreen(
                     }
                 }
             }
-            if (listenLayout.hasChip(ListenQuickChip.Subtitle) || showLyrics) {
+            if (listenLayout.hasChip(ListenQuickChip.Subtitle) || showLyrics || localLrcEnabled) {
                 SubtitleBarButton(
                     tracks = subtitleTracks,
                     currentLan = subtitleLan,
                     lyricsShown = showLyrics,
                     onSelect = onSelectSubtitle,
+                    // 二改新增：听视频的本地 LRC 入口；无字幕时也保留上传入口。
+                    localLrcEnabled = localLrcEnabled,
+                    localLrcSelected = hasLocalLyrics,
+                    localLrcVisible = isLocalLyricsShown,
+                    localLrcFileName = localLrc?.fileName.orEmpty(),
+                    onPickLocalLrc = { localLrcPickerRef.value?.launch() },
+                    onRemoveLocalLrc = if (hasLocalLyrics) {
+                        { pendingRemoveLocalLrc = true }
+                    } else {
+                        null
+                    },
+                    onShowLocalLrc = if (hasLocalLyrics) {
+                        { localLyricsVisible = !isLocalLyricsShown }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -937,12 +988,20 @@ fun ListenScreen(
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (showLyrics) {
                         LyricsView(
-                            cues = subtitleCues,
+                            cues = lyricsCues,
                             player = player,
                             dragPosition = { progress.dragPositionMillis },
                             onSeekTo = { player.seekTo(it) },
-                            // 退出歌词就是**选中「无字幕」**,不是另一个动作。
-                            onBack = { onSelectSubtitle("") },
+                            // 二改新增：歌词模式点空白区域回到封面模式；手动 LRC 优先时只收起到封面，保留已保存的手动 LRC。
+                            onBack = {
+                                if (hasLocalLyrics) {
+                                    localLyricsVisible = false
+                                } else {
+                                    onSelectSubtitle("")
+                                }
+                            },
+                            // 二改新增：手动 LRC 来源标识，轻量显示在歌词上方，不遮挡正文。
+                            sourceBadge = if (isLocalLyricsShown) stringResource(Res.string.listen_lrc_source) else null,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -1165,6 +1224,84 @@ fun ListenScreen(
         }
     }
 
+    // 二改新增：本地 LRC 文件选择成功/失败后处理，替换或移除一律先经过确认对话框。
+    val showLocalLrcMessage: (StringResource, List<Any>) -> Unit = { text, args ->
+        localLrcMessage = LocalLrcMessage(text, args)
+    }
+    val commitLocalLrc: (LocalLrcPick, LrcLyrics) -> Unit = { pick, lyrics ->
+        val bvidSnapshot = localLrcBvid
+        val cidSnapshot = localLrcCid
+        if (bvidSnapshot.isBlank() || cidSnapshot <= 0L || persistLocalLrc == null) {
+            showLocalLrcMessage(Res.string.listen_lrc_error_save, emptyList())
+        } else {
+            localLrcScope.launch {
+                val saved = persistLocalLrc(bvidSnapshot, cidSnapshot, pick, lyrics)
+                showLocalLrcMessage(
+                    if (saved) Res.string.listen_lrc_saved else Res.string.listen_lrc_error_save,
+                    emptyList(),
+                )
+            }
+        }
+    }
+    val handleLocalLrcPick: (LocalLrcPick) -> Unit = { pick ->
+        val bytes = pick.bytes
+        if (bytes.isEmpty()) {
+            showLocalLrcMessage(Res.string.listen_lrc_error_empty, emptyList())
+        } else {
+            when (val decoded = LrcDecoder.decode(bytes)) {
+                is LrcDecodeResult.Failure -> showLocalLrcMessage(decodeErrorMessage(decoded.error), emptyList())
+                is LrcDecodeResult.Success -> when (val parsed = LrcParser.parse(decoded.text)) {
+                    is LrcParseResult.Failure -> showLocalLrcMessage(decodeErrorMessage(parsed.error), emptyList())
+                    is LrcParseResult.Success -> commitLocalLrc(pick, parsed.lyrics)
+                }
+            }
+        }
+    }
+    val localLrcPicker = rememberLocalLrcPicker(
+        onPick = handleLocalLrcPick,
+        onError = { showLocalLrcMessage(Res.string.listen_lrc_error_read, emptyList()) },
+    )
+    localLrcPickerRef.value = localLrcPicker
+    if (pendingRemoveLocalLrc) {
+        LocalLrcRemoveConfirmDialog(
+            fileName = localLrc?.fileName.orEmpty(),
+            onConfirm = {
+                pendingRemoveLocalLrc = false
+                val bvidSnapshot = localLrcBvid
+                val cidSnapshot = localLrcCid
+                if (bvidSnapshot.isBlank() || cidSnapshot <= 0L || removeLocalLrc == null) {
+                    showLocalLrcMessage(Res.string.listen_lrc_error_save, emptyList())
+                } else {
+                    localLrcScope.launch {
+                        val removed = removeLocalLrc(bvidSnapshot, cidSnapshot)
+                        showLocalLrcMessage(
+                            if (removed) Res.string.listen_lrc_removed else Res.string.listen_lrc_error_save,
+                            emptyList(),
+                        )
+                    }
+                }
+            },
+            onDismiss = { pendingRemoveLocalLrc = false },
+        )
+    }
+    val localLrcMessageText = localLrcMessage?.text
+    val localLrcMessageArgs = localLrcMessage?.args
+    if (localLrcMessageText != null && localLrcMessageArgs != null) {
+        val messageText = stringResource(localLrcMessageText, *localLrcMessageArgs.toTypedArray())
+        LaunchedEffect(messageText) {
+            localLrcMessageHost.showSnackbar(messageText)
+            localLrcMessage = null
+        }
+        Box(modifier = Modifier.fillMaxSize()) {
+            SnackbarHost(
+                hostState = localLrcMessageHost,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = Spacing.Spacious)
+                    .navigationBarsPadding(),
+            )
+        }
+    }
     if (commentsOpen && comments != null) {
         PaneSheet(
             onDismissRequest = { commentsOpen = false },
@@ -2739,6 +2876,7 @@ private fun LyricsView(
     onSeekTo: (Long) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    sourceBadge: String? = null,
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -2759,6 +2897,23 @@ private fun LyricsView(
                 onSeekTo = onSeekTo,
                 modifier = Modifier.fillMaxSize().padding(vertical = Spacing.Loose),
             )
+            // 二改新增：手动 LRC 来源标识，贴在歌词区左上角，仅作为信息提示。
+            if (!sourceBadge.isNullOrBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = Spacing.Loose, top = Spacing.Tight),
+                ) {
+                    Text(
+                        text = sourceBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = Spacing.Tight, vertical = Spacing.Hair),
+                    )
+                }
+            }
             // 字幕按钮在顶栏里(见 ListenScreen 的 topBar),点它退出歌词。
         }
     }
@@ -2789,13 +2944,32 @@ private fun LyricsList(
     val listState = rememberLazyListState()
     val nearIndex = cues.indexNear(positionMillis)
     val highlightIndex = nearIndex.takeIf { it >= 0 && positionMillis < cues[it].toMillis }
-    val focusIndex = nearIndex + 1
+    val focusIndex = (nearIndex + 1).coerceIn(0, cues.size)
+    // 用户手动拖动期间与松手后一段时间内不自动拉回当前句，避免抢滚动导致体验异常。
+    var userScrolling by remember { mutableStateOf(false) }
 
-    LaunchedEffect(focusIndex, dragging) {
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collectLatest { interaction ->
+            when (interaction) {
+                is androidx.compose.foundation.interaction.DragInteraction.Start -> {
+                    userScrolling = true
+                }
+                is androidx.compose.foundation.interaction.DragInteraction.Stop,
+                is androidx.compose.foundation.interaction.DragInteraction.Cancel -> {
+                    delay(LyricsUserScrollIdleMillis)
+                    if (!listState.isScrollInProgress) userScrolling = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(focusIndex, dragging, userScrolling) {
+        if (userScrolling) return@LaunchedEffect
         if (dragging) listState.scrollToItem(focusIndex) else listState.animateScrollToItem(focusIndex)
     }
 
-    LaunchedEffect(listState, focusIndex) {
+    LaunchedEffect(listState, focusIndex, userScrolling) {
+        if (userScrolling) return@LaunchedEffect
         snapshotFlow { listState.isScrollInProgress }
             .filter { !it }
             .collect {
@@ -2826,7 +3000,7 @@ private fun LyricsList(
             }
             itemsIndexed(
                 cues,
-                key = { _, cue -> cue.fromMillis },
+                key = { index, cue -> "${cue.fromMillis}_$index" },
                 contentType = { _, _ -> "lyric" },
             ) { index, cue ->
                 val highlighted = index == highlightIndex
@@ -2855,6 +3029,18 @@ private fun LyricsList(
     }
 }
 
+// 二改新增：听视频本地 LRC 操作的轻量提示消息（页面内 Snackbar 展示）。
+internal data class LocalLrcMessage(val text: StringResource, val args: List<Any> = emptyList())
+
+// 二改新增：把解析/解码错误映射到对应的界面文案。
+private fun decodeErrorMessage(error: LrcParseError): StringResource = when (error) {
+    LrcParseError.Empty -> Res.string.listen_lrc_error_empty
+    LrcParseError.TooLarge -> Res.string.listen_lrc_error_too_large
+    LrcParseError.NoTimedLines -> Res.string.listen_lrc_error_no_timed_lines
+    LrcParseError.NoLyrics -> Res.string.listen_lrc_error_no_lyrics
+    LrcParseError.InvalidEncoding -> Res.string.listen_lrc_error_invalid_encoding
+}
+
 /**
  * 顶栏右端的字幕按钮,唱片与歌词两个模式同一颗。没有它,字幕就只能从看视频页开,这个页面上
  * 永远打不开;没有可用轨时整个按钮不出现。
@@ -2871,17 +3057,26 @@ private fun SubtitleBarButton(
     currentLan: String,
     lyricsShown: Boolean,
     onSelect: (String) -> Unit,
+    // 二改新增：听视频本地 LRC 入口与当前选中信息。
+    localLrcEnabled: Boolean = false,
+    localLrcSelected: Boolean = false,
+    localLrcVisible: Boolean = false,
+    localLrcFileName: String = "",
+    onPickLocalLrc: (() -> Unit)? = null,
+    onRemoveLocalLrc: (() -> Unit)? = null,
+    onShowLocalLrc: (() -> Unit)? = null,
 ) {
-    if (tracks.isEmpty()) return
+    val hasLocalActions = localLrcEnabled && (onPickLocalLrc != null || onRemoveLocalLrc != null)
+    if (tracks.isEmpty() && !hasLocalActions) return
     var expanded by remember { mutableStateOf(false) }
     val subtitleLabel = stringResource(Res.string.player_subtitle)
     Box {
         BilbyTooltip(text = subtitleLabel) {
-            IconButton(onClick = { if (lyricsShown) onSelect("") else expanded = true }) {
+            IconButton(onClick = { expanded = true }) {
                 Icon(
                     Icons.Filled.Subtitles,
                     contentDescription = subtitleLabel,
-                    tint = if (currentLan.isNotEmpty()) {
+                    tint = if (localLrcSelected || currentLan.isNotEmpty() || lyricsShown) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -2894,7 +3089,20 @@ private fun SubtitleBarButton(
             onDismissRequest = { expanded = false },
             tracks = tracks,
             currentLan = currentLan,
-            onSelect = onSelect,
+            onSelect = { lan ->
+                if (localLrcEnabled && lan.isEmpty() && onShowLocalLrc != null) {
+                    onShowLocalLrc()
+                } else {
+                    onSelect(lan)
+                }
+            },
+            localLrcEnabled = localLrcEnabled,
+            localLrcSelected = localLrcSelected,
+            localLrcVisible = localLrcVisible,
+            localLrcFileName = localLrcFileName,
+            onPickLocalLrc = onPickLocalLrc,
+            onRemoveLocalLrc = onRemoveLocalLrc,
+            onShowLocalLrc = onShowLocalLrc,
         )
     }
 }

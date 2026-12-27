@@ -12,6 +12,11 @@ import dev.bilby.ui.rememberNotificationPermissionRequest
 import dev.bilby.player.PlaybackCommand
 import dev.bilby.player.PlayerHandle
 import dev.bilby.player.PlayerListener
+import dev.bilby.data.LocalLrcEntry
+import dev.bilby.ui.LocalLrcPick
+import dev.bilby.data.LrcLyrics
+import dev.bilby.data.SubtitlePrefs
+import dev.bilby.data.SubtitlePrefsEditor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
@@ -248,7 +253,13 @@ fun VideoScreen(
     subtitleLan: String = "",
     subtitleCues: List<SubtitleCue> = emptyList(),
     onSelectSubtitle: (String) -> Unit = {},
-    subtitlePrefs: dev.bilby.data.SubtitlePrefs = dev.bilby.data.SubtitlePrefs(),
+    localLrc: LocalLrcEntry? = null,
+    localLrcEnabled: Boolean = false,
+    localLrcBvid: String = "",
+    localLrcCid: Long = 0L,
+    persistLocalLrc: (suspend (bvid: String, cid: Long, pick: LocalLrcPick, lyrics: LrcLyrics) -> Boolean)? = null,
+    removeLocalLrc: (suspend (bvid: String, cid: Long) -> Boolean)? = null,
+    subtitlePrefs: SubtitlePrefs = SubtitlePrefs(),
     subtitleEditor: dev.bilby.data.SubtitlePrefsEditor? = null,
     audioEnhancePrefs: dev.bilby.data.AudioEnhancePrefs = dev.bilby.data.AudioEnhancePrefs(),
     audioEnhanceEditor: dev.bilby.data.AudioEnhancePrefsEditor? = null,
@@ -781,6 +792,12 @@ fun VideoScreen(
                 subtitleLan = subtitleLan,
                 onSelectSubtitle = onSelectSubtitle,
                 subtitleCues = subtitleCues,
+                localLrc = localLrc,
+                localLrcEnabled = localLrcEnabled,
+                localLrcBvid = localLrcBvid,
+                localLrcCid = localLrcCid,
+                persistLocalLrc = persistLocalLrc,
+                removeLocalLrc = removeLocalLrc,
                 comments = { paneModifier -> commentsPane(paneModifier, true, true, true, true) },
                 // 听视频这一屏是普通页面(封面 + 控件),不是全出血的媒体,所以要像导航层那样
                 // 躲开横向挖孔 —— 播放页整个目的地被排除在 `CutoutSafe` 之外,这里没人替它做。
@@ -1733,5 +1750,4 @@ private const val CommentsStateKey = "comments"
 
 /** 桌面端自定义标题栏下听视频页顶栏高度，避免提醒横幅压住窗口控制键。 */
 private val NightListenDesktopBannerTopOffset = 64.dp
-
 
