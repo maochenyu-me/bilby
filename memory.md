@@ -92,3 +92,20 @@
   - 0.0.6 正式产物（2026-12-26）：`./gradlew :app:assembleRelease -PbilbyVersion=0.0.6 -Pbilby.abis=arm64-v8a` BUILD SUCCESSFUL；`app/build/outputs/apk/release/app-arm64-v8a-release.apk`（11.3 MB，`dev.bilby.fork`，versionCode 6 / versionName 0.0.6，`arm64-v8a`，正式签名 `CN=BBSpace Fork`，SHA256 `09c85219128fefe47ac637eeefaeb8afb355d91715940ba7b2349464c2a347a7`）。
   - 0.0.7 正式产物（2026-12-27）：合并上游 `0667229`（`d9a2d33`，含收藏的合集/赛季、夜间白名单、画面比例、弹幕 UX）后构建；`./gradlew :app:assembleRelease -PbilbyVersion=0.0.7 -Pbilby.abis=arm64-v8a` BUILD SUCCESSFUL；`app/build/outputs/apk/release/app-arm64-v8a-release.apk`（11.4 MB，`dev.bilby.fork`，versionCode 7 / versionName 0.0.7，`arm64-v8a`，正式签名 `CN=BBSpace Fork`，SHA256 `5439cdc8e0d7affbcaeacf38c2eb0d84d36993ceabae3477745b72cf41eb11f2`）。
   - 0.0.8 正式产物（2026-12-27）：合入 `feat/player-topbar-overflow`（`20ed28d`，全屏顶栏按实测宽度排布 + 溢出自动收入 `⋮` 菜单 + 选集/小窗纳入顶栏自定义、布局配置 v2 迁移）后构建；`./gradlew :app:assembleRelease -PbilbyVersion=0.0.8 -Pbilby.abis=arm64-v8a` BUILD SUCCESSFUL；`app/build/outputs/apk/release/app-arm64-v8a-release.apk`（11.4 MB / 11,963,392 B，`dev.bilby.fork`，versionCode 8 / versionName 0.0.8，`arm64-v8a`，正式签名 `CN=BBSpace Fork`，SHA256 `16353a55e0726e2011b93e48567a06f5510f9db3e934bd5f215d1d90e9547e9e`）。
+
+## 听视频本地 LRC 歌词（2026-12-27）
+- 分支：`feat/listen-local-lrc`（从 `app` 切出），真机测试通过后合入 `app`（功能提交 `8e929e7`，合并提交 `173b664`），随 **0.0.9** 正式包发布并推送 `origin/app`。
+- 功能与交互：
+  - 听视频页字幕/歌词菜单新增「选择本地 LRC 文件」与「移除本地 LRC」：按 `bvid + cid` 持久化（与 B 站字幕状态独立，不覆盖字幕数据），支持 SAF 文件选择器；读取支持 UTF-8（含 BOM）、UTF-16、GB18030（`LrcDecoder`），解析支持多时间标签、`offset`、增强 LRC 标签与空正文/无时间标签/过大/乱码明确报错（`LrcParser`）。
+  - 有本地 LRC 的分 P 进入听视频默认显示**封面模式**（会话内状态 `localLyricsVisible` 初值 false，不持久化模式选择），字幕菜单中提供「显示歌词 / 显示封面」切换项并显示文件名与移除入口；无本地 LRC 的分 P 维持原 B 站字幕歌词逻辑。
+  - 横竖屏适配沿用 `ListenScreen` 原有歌词列表与横屏双栏布局，不遮挡控制区；歌词点击/seek 复用原字幕跳转。
+- 修复与边界经验：
+  - 同时间戳多行（如 `[03:52.316]` 同时写“监制”“企宣”）若各自生成同 `fromMillis` 的 `SubtitleCue`，会在手动滚动 `LazyColumn` 预组合时报 `IllegalArgumentException: Key "<millis>" was already used` 崩溃。现 `mergeSameTimeCues` 将相同时间戳行用换行合并成一句（`fromMillis` 严格递增），`LocalLrcStore` 磁盘读取时也自动合并旧版本已保存的未合并数据；列表 item key 额外拼接下标兜底。
+  - 歌词列表手动拖动与松手后 3 秒（`LyricsUserScrollIdleMillis`）内暂停自动拉回当前句，避免抢滚动。
+  - 字幕菜单中本地 LRC 的选中态与可见态须分开判断（`localLrcSelected = hasLocalLyrics`，`localLrcVisible = isLocalLyricsShown`），否则封面模式下菜单找不到切回歌词的入口。
+- 新增文件：
+  - `shared/src/commonMain/kotlin/dev/bilby/data/LrcParser.kt`、`LrcDecoder.kt`、`LocalLrcStore.kt`
+  - `shared/src/commonMain/kotlin/dev/bilby/ui/LocalLrcPicker.kt`（expect）、`shared/src/androidMain/kotlin/dev/bilby/ui/LocalLrcPicker.android.kt`（SAF）、`shared/src/desktopMain/kotlin/dev/bilby/ui/LocalLrcPicker.desktop.kt`（桌面占位）
+  - `shared/src/commonMain/kotlin/dev/bilby/ui/listen/LocalLrcDialogs.kt`
+  - 单测：`shared/src/commonTest/kotlin/dev/bilby/data/LocalLrcTest.kt`（`./gradlew :shared:testAndroidHostTest --tests dev.bilby.data.LocalLrcTest` 全部通过）
+- 0.0.9 正式产物（2026-12-27）：`./gradlew :app:assembleRelease "-PbilbyVersion=0.0.9" "-Pbilby.abis=arm64-v8a"` BUILD SUCCESSFUL（PowerShell 下 `-P` 参数需加引号，否则 `-PbilbyVersion` 会被拆断导致 desktop MSI 版本号报错）；`app/build/outputs/apk/release/app-arm64-v8a-release.apk`（11.4 MB / 11,996,780 B，`dev.bilby.fork`，versionCode 9 / versionName 0.0.9，`arm64-v8a`，正式签名 `CN=BBSpace Fork`，SHA256 `b92b1c5ef9614f963437a7b165b226c1e5a60fc16d50778ff67c5b847aa9b46d`）。
