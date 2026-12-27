@@ -109,3 +109,5 @@
   - `shared/src/commonMain/kotlin/dev/bilby/ui/listen/LocalLrcDialogs.kt`
   - 单测：`shared/src/commonTest/kotlin/dev/bilby/data/LocalLrcTest.kt`（`./gradlew :shared:testAndroidHostTest --tests dev.bilby.data.LocalLrcTest` 全部通过）
 - 0.0.9 正式产物（2026-12-27）：`./gradlew :app:assembleRelease "-PbilbyVersion=0.0.9" "-Pbilby.abis=arm64-v8a"` BUILD SUCCESSFUL（PowerShell 下 `-P` 参数需加引号，否则 `-PbilbyVersion` 会被拆断导致 desktop MSI 版本号报错）；`app/build/outputs/apk/release/app-arm64-v8a-release.apk`（11.4 MB / 11,996,780 B，`dev.bilby.fork`，versionCode 9 / versionName 0.0.9，`arm64-v8a`，正式签名 `CN=BBSpace Fork`，SHA256 `b92b1c5ef9614f963437a7b165b226c1e5a60fc16d50778ff67c5b847aa9b46d`）。
+
+- 0.0.10 正式产物（2026-12-27）：合并上游 `af18d4c`（白名单搜索、自适应夜间导航、多时段规则、双列卡片、评论回显，合并提交 `ab70362`）后构建；`./gradlew :app:assembleRelease "-PbilbyVersion=0.0.10" "-Pbilby.abis=arm64-v8a"` BUILD SUCCESSFUL；`app/build/outputs/apk/release/app-arm64-v8a-release.apk`（12,046,292 B，`dev.bilby.fork`，versionCode 10 / versionName 0.0.10，`arm64-v8a`，正式签名 `CN=BBSpace Fork`，SHA256 `6b3fc7255d6ed49b2e6468eaaa347f193352e44f5098eab543435a3e178e2bc0`）。
